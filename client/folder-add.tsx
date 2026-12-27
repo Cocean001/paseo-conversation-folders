@@ -48,7 +48,7 @@ function CurrentBranch({ branch, expanded, toggleOpen, references, group, hostId
 export function FolderAdd({ hostId, group, view }: { hostId: string; group: Group; view: PluginSidebarViewProps }) {
   const { addConversations, revision, pickerTree = [] } = useConversationView();
   const hosts = useHosts();
-  const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName }) });
+  const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName || undefined }) });
   const buckets = useAgents({ groupBy: agent => agent.workspace.key });
   const [pickerView, setPickerView] = useState<'current' | 'original'>('current');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());

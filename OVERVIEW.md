@@ -4,7 +4,7 @@ Organize existing Paseo conversations with folders, separate tabs, and drag and 
 
 ## Setup
 
-Requires Paseo `>=0.16.0-beta.1 <0.17.0` on the daemon and clients.
+Requires Paseo `>=0.16.0-beta.1 <0.23.0` on the daemon and clients.
 
 
 Select **Conversation folders** in **Settings → Sidebar → Sidebar view**.

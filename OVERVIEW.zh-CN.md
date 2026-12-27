@@ -4,7 +4,7 @@
 
 ## 启用
 
-守护进程和客户端需要 Paseo `>=0.16.0-beta.1 <0.17.0`。
+守护进程和客户端需要 Paseo `>=0.16.0-beta.1 <0.23.0`。
 
 
 在 **Settings → Sidebar → Sidebar view** 中选择 **Conversation folders**。

@@ -4,7 +4,7 @@ import { DragFolderRow, FolderDropTarget } from './folder-drag';
 import { conversationState, aggregateStates } from '../shared/status';
 import { ConversationDropTarget, type ConversationDestination } from './drag-and-drop';
 import { ConversationViewContext, useConversationView } from './conversation-view';
-import { conversationOrder, matchesConversation, defaultConversationOptions, type ConversationOptions } from '../shared/conversations';
+import { conversationOrder, matchesConversation, defaultConversationOptions, type ConversationOptions, type ConversationSnapshot } from '../shared/conversations';
 import { ContextMenu, type MenuAction, type MenuPoint } from './context-menu';
 import { memberRef, memberId, containsMember, type Group } from '../shared/model';
 import { pickIconImage } from './image-picker';
@@ -61,12 +61,19 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   const pending = useRef(false);
   const editorRevision = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const projectFolder = foldersForHost(reference.hostId).find(group => group.projectKey === workspace?.project.key);
+  const key = workspace?.project?.key;
+  const projectFolder = key ? foldersForHost(reference.hostId).find(group => group.projectKey === key) : undefined;
+  // Placed projects already include native members after cross-host moves are applied.
+  const members = projectFolder && new Set(projectFolder.agentIds);
   const memberHosts = projectFolder?.agentIds.map(id => memberRef(reference.hostId, id).hostId) ?? [];
-  const agents = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: a => ((workspaceKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectFolder && containsMember(projectFolder.agentIds, reference.hostId, a.hostId, a.id)) && matchesConversation(a, options), orderBy: conversationOrder(options, projectFolder?.agentIds ?? unfiledOrder(reference.hostId), reference.hostId) });
-  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && ((workspaceKeys.has(agent.workspace.key) && !excluded.has(`${agent.hostId}:${agent.id}`)) || !!projectFolder && containsMember(projectFolder.agentIds, reference.hostId, agent.hostId, agent.id)), groupBy: agent => conversationState(agent) });
+  const hosts = [...new Set([reference.hostId, ...memberHosts])];
+  const belongs = (agent: ConversationSnapshot) => members
+    ? members.has(memberId(reference.hostId, agent.hostId, agent.id))
+    : agent.hostId === reference.hostId && !!agent.workspace && workspaceKeys.has(agent.workspace.key)
+      && !excluded.has(`${agent.hostId}:${agent.id}`);
+  const agents = useAgents({ hosts, where: agent => belongs(agent) && matchesConversation(agent, options), orderBy: conversationOrder(options, projectFolder?.agentIds ?? unfiledOrder(reference.hostId), reference.hostId) });
+  const agentStates = useAgents({ hosts, where: agent => belongs(agent) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)), groupBy: agent => conversationState(agent) });
   const projectStatus = aggregateStates(agentStates.map(group => group.key));
-  const key = workspace?.project.key;
   const appearance = settings.status === 'ready' && key ? settings.values.projects[key] : undefined;
   const title = appearance?.name || workspace?.projectDisplayName || 'Project';
   const c = view.theme.colors;
@@ -127,9 +134,15 @@ function Projects({ hosts, view, row, excluded = new Set<string>() }: { excluded
   const { options, foldersForHost } = useConversationView();
   const tabWorkspaces = useAgents({ hosts, where: agent => !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
   const tabWorkspaceKeys = new Set(tabWorkspaces.map(group=>group.key));
-  const projects = useWorkspaces({ hosts, where: workspace => (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)), groupBy: w => ({ key: w.project.key, title: w.projectDisplayName }) });
-  if (!projects.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 11 }}>No projects</Text>;
-  return <>{projects.map(p => p.items[0] && !foldersForHost(p.items[0].hostId).some(group => group.projectKey === p.key) && <ProjectBranch key={p.key} reference={p.items[0]} workspaceKeys={new Set(p.items.map(w => w.key))} view={view} row={row} excluded={excluded} />)}</>;
+  const projects = useWorkspaces({ hosts, where: workspace => (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)), groupBy: w => w.project ? { key: w.project.key, title: w.projectDisplayName ?? undefined } : [] });
+  // A workspace may have no project, or arrive after its conversations.
+  const nativeKeys = new Set(useWorkspaces({ hosts, where: workspace => !!workspace.project }).map(workspace => workspace.key));
+  const unfiled = useAgents({ hosts, where: agent => !nativeKeys.has(agent.workspace.key)
+    && !excluded.has(`${agent.hostId}:${agent.id}`) && matchesConversation(agent, options), orderBy: conversationOrder(options) });
+  if (!projects.length && !unfiled.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 11 }}>No projects</Text>;
+  return <>{projects.map(p => p.items[0] && !foldersForHost(p.items[0].hostId).some(group => group.projectKey === p.key) && <ProjectBranch key={p.key} reference={p.items[0]} workspaceKeys={new Set(p.items.map(w => w.key))} view={view} row={row} excluded={excluded} />)}
+    {unfiled.length > 0 && <Branch title="Unfiled" icon="folder" view={view}>{unfiled.map(agent => row(agent, null, agent.hostId))}</Branch>}
+  </>;
 }
 function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excluded?: Set<string>; view: PluginSidebarViewProps; hostId: string; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
   const { options, unfiledOrder } = useConversationView();
@@ -196,15 +209,14 @@ function FolderBranch({ group, groups, hostId, view, row, folderAction }: { fold
 }
 // A placed project keeps the native project row, appearance, status and workspace members.
 function PlacedProject({ group, groups, hostId, view, row, folderAction }: Parameters<typeof FolderBranch>[0]) {
-  const workspaces = useWorkspaces({ hosts: [hostId], where: workspace => workspace.project.key === group.projectKey });
-  const { options, foldersForHost } = useConversationView();
+  const workspaces = useWorkspaces({ hosts: [hostId], where: workspace => workspace.project?.key === group.projectKey });
+  const { options } = useConversationView();
   const tabWorkspaces = useAgents({ hosts: [hostId], where: agent => !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
   const visibleWorkspaces = workspaces.filter(workspace => (!options.members || tabWorkspaces.some(bucket => bucket.key === workspace.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.key)));
-  const excluded = new Set(foldersForHost(hostId).filter(folder => folder.id !== group.id).flatMap(folder => folder.agentIds.map(id => { const ref = memberRef(hostId, id); return `${ref.hostId}:${ref.agentId}`; })));
   const explicitMembers = useAgents({ hosts: [...new Set(group.agentIds.map(id => memberRef(hostId, id).hostId))], where: agent => containsMember(group.agentIds, hostId, agent.hostId, agent.id) && matchesConversation(agent, {...options,search:'',filter:'all'}) });
   if (workspaces.length && !visibleWorkspaces.length && !explicitMembers.length) return null;
   const reference = visibleWorkspaces[0] ?? (explicitMembers.length ? workspaces[0] : undefined);
-  return reference ? <ProjectBranch reference={reference} workspaceKeys={new Set(visibleWorkspaces.map(workspace => workspace.key))} view={view} row={row} excluded={excluded}>{groups.filter(child => child.parentId === group.id).map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}</ProjectBranch> : <FolderBranch group={group} hostId={hostId} groups={[]} view={view} row={row} />;
+  return reference ? <ProjectBranch reference={reference} workspaceKeys={new Set(visibleWorkspaces.map(workspace => workspace.key))} view={view} row={row}>{groups.filter(child => child.parentId === group.id).map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}</ProjectBranch> : <FolderBranch group={group} hostId={hostId} groups={[]} view={view} row={row} />;
 }
 function RootFolder(props: Parameters<typeof FolderBranch>[0]) {
   return props.group.projectKey ? <PlacedProject {...props} /> : <FolderBranch {...props} />;

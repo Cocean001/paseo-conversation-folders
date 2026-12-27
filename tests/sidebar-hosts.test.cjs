@@ -191,3 +191,86 @@ test('folder plus saves a batch from multiple servers atomically and rejects sta
  h.owner.revision='2';h.render();const before=JSON.stringify(h.owner.values);assert.equal(await tree().props.addConversations([{hostId:'local',id:'other'}],{hostId:'local',groupId:'local-folder'},'1'),false);assert.equal(JSON.stringify(h.owner.values),before);
  h.owner.save=async()=>false;assert.equal(await tree().props.addConversations([{hostId:'local',id:'other'}],{hostId:'local',groupId:'local-folder'},'2'),false);assert.equal(JSON.stringify(h.owner.values),before);
 });
+
+test('creating a host folder never materializes derived assignment members into saved organization',async()=>{
+ const h=harness();await new Promise(r=>setImmediate(r));h.prefs.values.grouping='server-project';
+ h.owner.values.assignments=[{hostId:'remote',agentId:'chat',folderHostId:'local',groupId:'local-folder'}];h.render();
+ assert.equal(await h.nodes().find(n=>n.type==='AutomaticTree').props.createFolder('local','New folder'),true);h.render();
+ assert.deepEqual(h.owner.values.groups.find(group=>group.id==='local-folder').agentIds,[]);
+ assert.equal(h.owner.values.assignments.length,1);
+});
+test('editing folder metadata preserves the original membership behind a move', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  const original = h.owner.values.groups[0];
+  original.agentIds = ['chat'];
+  h.owner.values.groups.push({ id: 'other', name: 'Other', agentIds: [] });
+  h.owner.values.assignments = [{ hostId: 'local', agentId: 'chat', folderHostId: 'local', groupId: 'other' }];
+  h.render();
+  h.press('⋮'); h.press('Rename');
+  h.find('Folder name').props.onChangeText('Renamed'); h.render(); h.press('Save');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.owner.values.groups.map(group => group.agentIds), [['chat'], []]);
+  assert.equal(h.owner.values.groups[0].name, 'Renamed');
+  h.prefs.values.grouping = 'server-project'; h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  assert.deepEqual(tree().foldersForHost('local')[1].agentIds, ['chat']);
+  await tree().folderAction('local', h.owner.values.groups[1], 'delete'); h.render();
+  assert.deepEqual(tree().foldersForHost('local')[0].agentIds, ['chat']);
+});
+
+test('remote folder actions keep All hosts selected and edit only the remote document', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  h.prefs.values.grouping = 'server-project';
+  h.extra.values.hosts.remote = { mode: 'folders', groups: [{ id: 'local-folder', name: 'Other', agentIds: [] }], ungroupedOrder: [] };
+  h.extra.revision = 'remote-1';
+  h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  const remote = () => h.extra.values.hosts.remote.groups;
+  for (const action of ['rename', 'child', 'delete']) {
+    await tree().folderAction('remote', remote()[0], action); h.render();
+    assert.deepEqual(tree().hosts.map(host => host.serverId), ['local', 'remote']);
+    if (action === 'delete') break;
+    h.find('Folder name').props.onChangeText(action); h.render();
+    h.press(action === 'rename' ? 'Save' : 'Create');
+    await new Promise(resolve => setImmediate(resolve)); h.render();
+    assert.equal(remote().at(-1).name, action);
+    if (action === 'child') assert.equal(remote()[1].parentId, 'local-folder');
+  }
+  assert.deepEqual(remote().map(group => group.name), ['child']);
+  assert.deepEqual(h.owner.values.groups.map(group => group.name), ['原有分组']);
+});
+
+test('local changes do not discard assignments while remote settings are loading', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  const pending = { hostId: 'local', agentId: 'kept', folderHostId: 'remote', groupId: 'there' };
+  h.owner.values.assignments = [pending];
+  h.extra.status = 'loading';
+  h.prefs.values.grouping = 'server-project'; h.render();
+  const target = { hostId: 'local', groupId: 'local-folder' };
+  const move = h.nodes().find(node => node.type === 'ConversationDragProvider').props.move;
+  assert.equal(await move({ hostId: 'local', agentId: 'a' }, target), true); h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  assert.equal(await tree().addConversations([{ hostId: 'local', id: 'b' }], target, '1'), true); h.render();
+  assert.deepEqual(h.owner.values.assignments.map(item => item.agentId), ['kept', 'a', 'b']);
+  await tree().folderAction('local', h.owner.values.groups[0], 'delete');
+  assert.deepEqual(h.owner.values.assignments, [pending]);
+});
+
+test('switching hosts during a manual move keeps the selected chat even when IDs match', async () => {
+  const h = harness([localChat(), { ...localChat(), hostId: 'remote', workspace: { key: 'w-remote' } }]);
+  await new Promise(resolve => setImmediate(resolve));
+  h.extra.values.hosts.remote = { mode: 'folders', groups: [{ id: 'r', name: 'Remote', agentIds: [] }], ungroupedOrder: [] };
+  h.render();
+  const items = () => h.nodes().find(node => node.type === 'DropdownMenu').props.items;
+  items().find(item => item.id === 'organize').onSelect(); h.render();
+  const row = h.nodes().find(node => node.type?.name === 'ConversationRow');
+  assert.equal(row.props.reference.hostId, 'local');
+  row.props.select('chat'); h.render();
+  items().find(item => item.id === 'hosts').items.find(item => item.id === 'remote').onSelect(); h.render();
+  h.press('Folder Remote');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.owner.values.assignments, [{ hostId: 'local', agentId: 'chat', folderHostId: 'remote', groupId: 'r' }]);
+});
