@@ -7,13 +7,14 @@ coverage/
 *.tsbuildinfo
 *.tgz
 
-# Local evidence; only release PNG screenshots are included / 本地验证；仅纳入发布用 PNG 截图
+# Local evidence; only release screenshots and drag previews are included / 本地验证；仅纳入发布截图和拖动演示
 /artifacts/
 /assets/*
 !/assets/icon.png
 !/assets/screenshots/
 /assets/screenshots/*
 !/assets/screenshots/*.png
+!/assets/screenshots/drag-and-drop*.gif
 /playwright-report/
 /test-results/
 *.log

@@ -9,13 +9,17 @@
   "translations": {
     "zh-CN": {
       "name": "对话文件夹",
-      "description": "用文件夹、进行中列表、子任务折叠、自定义标签页、项目分组与筛选整理已有 Paseo 对话。"
+      "description": "用文件夹、进行中列表、子任务折叠、自定义标签页、项目分组与筛选整理已有 Paseo 对话。",
+      "media": [
+        "assets/screenshots/sidebar-zh-cn.png",
+        "assets/screenshots/drag-and-drop-zh-cn.gif"
+      ]
     }
   },
   "media": [
     "assets/screenshots/sidebar-desktop.png",
+    "assets/screenshots/drag-and-drop.gif",
     "assets/screenshots/sidebar-dark.png",
-    "assets/screenshots/sidebar-zh-cn.png",
     "assets/screenshots/sidebar-phone.png",
     "assets/screenshots/new-folder-menu.png",
     "assets/screenshots/new-folder-input.png",
