@@ -1,22 +1,24 @@
 {
   "id": "conversation-folders",
-  "name": "Conversation folders",
+  "name": "FolderKit · Chat Folders",
   "icon": "assets/icon.png",
   "requirements": {
     "paseo": ">=0.16.0-beta.1 <0.23.0"
   },
-  "description": "Organize existing Paseo conversations with folders, an In progress list, folded subtasks, custom tabs, project grouping, and filters.",
+  "description": "Drag chats from different projects and servers into folders, then use tabs to switch between tasks.",
   "translations": {
     "zh-CN": {
-      "name": "对话文件夹",
-      "description": "用文件夹、进行中列表、子任务折叠、自定义标签页、项目分组与筛选整理已有 Paseo 对话。",
+      "name": "FolderKit · 对话文件夹",
+      "description": "把不同项目、不同服务器的对话拖进同一个文件夹，用标签页切换任务。",
       "media": [
+        "assets/screenshots/folderkit.png",
         "assets/screenshots/sidebar-zh-cn.png",
         "assets/screenshots/drag-and-drop-zh-cn.gif"
       ]
     }
   },
   "media": [
+    "assets/screenshots/folderkit.png",
     "assets/screenshots/sidebar-desktop.png",
     "assets/screenshots/drag-and-drop.gif",
     "assets/screenshots/sidebar-dark.png",

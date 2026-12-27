@@ -1,7 +1,7 @@
 {
   "name": "paseo-conversation-folders-sidebar",
   "private": false,
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.3",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.cjs"
@@ -16,7 +16,7 @@
     "zod": "^4.4.3"
   },
   "license": "MIT",
-  "description": "Organize existing Paseo conversations with folders, custom tabs, project grouping, and filters.",
+  "description": "Drag chats from different projects and servers into folders, then use tabs to switch between tasks.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Cocean001/paseo-conversation-folders.git"

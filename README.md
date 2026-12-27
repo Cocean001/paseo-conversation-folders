@@ -1,8 +1,8 @@
-# Conversation folders for Paseo
+# FolderKit · Chat Folders
 
 [简体中文](README.zh-CN.md)
 
-Organize existing Paseo conversations with folders, separate tabs, and drag and drop.
+Drag chats from different projects and servers into folders, then use tabs to switch between tasks.
 
 ## Install
 
@@ -12,7 +12,7 @@ Requires Paseo `>=0.16.0-beta.1 <0.23.0` on the daemon and clients.
 paseo plugin install https://github.com/Cocean001/paseo-conversation-folders
 ```
 
-Select **Conversation folders** in **Settings → Sidebar → Sidebar view**. Paseo stores this choice per device, so select it in each desktop app, browser, and phone you use.
+Select **FolderKit · Chat Folders** in **Settings → Sidebar → Sidebar view**. Paseo stores this choice per device, so select it in each desktop app, browser, and phone you use.
 
 ## Use
 

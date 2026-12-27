@@ -1,8 +1,8 @@
-# Paseo 对话文件夹
+# FolderKit · 对话文件夹
 
 [English](README.md)
 
-用文件夹、独立标签页和拖动操作整理已有的 Paseo 对话。
+把不同项目、不同服务器的对话拖进同一个文件夹，用标签页切换任务。
 
 ## 安装
 
@@ -12,7 +12,7 @@
 paseo plugin install https://github.com/Cocean001/paseo-conversation-folders
 ```
 
-在 **设置 → 侧边栏 → 视图** 中选择 **对话文件夹**。Paseo 按设备保存这个选择，电脑客户端、浏览器和手机需要各选一次。
+在 **设置 → 侧边栏 → 视图** 中选择 **FolderKit · 对话文件夹**。Paseo 按设备保存这个选择，电脑客户端、浏览器和手机需要各选一次。
 
 ## 使用
 
