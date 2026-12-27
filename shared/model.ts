@@ -1,7 +1,7 @@
 /** Pure immutable operations. No agent or workspace is modified or deleted. */
-export interface Group { id: string; parentId?: string; topLevel?: boolean; projectKey?: string; name: string; agentIds: string[] }
+export interface Group { id: string; parentId?: string; topLevel?: boolean; nativePosition?: boolean; projectKey?: string; name: string; agentIds: string[] }
 export interface FolderAssignment { hostId: string; agentId: string; folderHostId: string; groupId: string | null; beforeId?: string; beforeHostId?: string }
-export interface Organization { assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
+export interface Organization { branchOrder?: string[]; rowOrders?: Record<string, string[]>; assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
 export function moveAgent(state: Organization, agentId: string, groupId: string | null, beforeId?: string): Organization {
   if (beforeId === agentId) return state;
   if (groupId !== null && !state.groups.some(g => g.id === groupId)) return state;
@@ -80,7 +80,7 @@ export function canRelocateGroup(groups: readonly Group[], sourceId: string, des
 export function relocateGroup(state: Organization, sourceId: string, destination: GroupPlacement): Organization {
   if (!canRelocateGroup(state.groups, sourceId, destination)) return state;
   const source = state.groups.find(group => group.id === sourceId)!;
-  const { parentId: _parent, topLevel: _root, ...folder } = source;
+  const { parentId: _parent, topLevel: _root, nativePosition: _native, ...folder } = source;
   const moved = { ...folder, ...(destination.parentId !== null ? { parentId: destination.parentId } : destination.topLevel ? { topLevel: true } : {}) };
   const groups = state.groups.filter(group => group.id !== sourceId);
   const index = destination.siblingId ? groups.findIndex(group => group.id === destination.siblingId) : -1;
@@ -94,6 +94,16 @@ export function withProjectMembers(state: Organization, hostId: string, projects
     if (!group.projectKey) return group;
     const keys = projects.find(project => project.key === group.projectKey)?.workspaceKeys ?? [];
     const native = agents.filter(agent => agent.hostId === hostId && agent.workspace && keys.includes(agent.workspace.key) && !assignments.some(assignment => assignment.hostId === agent.hostId && assignment.agentId === agent.id && (assignment.folderHostId !== hostId || assignment.groupId !== group.id) && assignment.groupId !== null) && !state.groups.some(other => other.id !== group.id && containsMember(other.agentIds, hostId, agent.hostId, agent.id))).map(agent => memberId(hostId, agent.hostId, agent.id));
-    return { ...group, agentIds: [...new Set([...group.agentIds, ...native])] };
+    const agentIds = [...new Set([...group.agentIds, ...native])];
+    // Legacy drops were replayed before native project rows existed. Resolve their anchors now.
+    for (const assignment of assignments) {
+      if (assignment.folderHostId !== hostId || assignment.groupId !== group.id || !assignment.beforeId) continue;
+      const id = memberId(hostId, assignment.hostId, assignment.agentId);
+      const before = memberId(hostId, assignment.beforeHostId ?? hostId, assignment.beforeId);
+      if (id === before || !agentIds.includes(before) || !agentIds.includes(id)) continue;
+      agentIds.splice(agentIds.indexOf(id), 1);
+      agentIds.splice(agentIds.indexOf(before), 0, id);
+    }
+    return { ...group, agentIds };
   }) };
 }

@@ -83,16 +83,39 @@ test('cross-host moves save qualified membership and preserve original host data
  assert.deepEqual(h.owner.values.assignments,[{hostId:'remote',agentId:'chat',folderHostId:'local',groupId:'local-folder'}]);
  const tree=()=>{h.prefs.values.grouping='server-project';h.render();return h.nodes().find(n=>n.type==='AutomaticTree')};
  assert.deepEqual(tree().props.foldersForHost('local')[0].agentIds,['host-agent:["remote","chat"]']);
- assert.equal(await move()({hostId:'local',agentId:'chat'},{hostId:'local',groupId:'local-folder',beforeId:'chat',beforeHostId:'remote'}),true);h.render();assert.deepEqual(tree().props.foldersForHost('local')[0].agentIds,['chat','host-agent:["remote","chat"]']);assert.equal(h.prefs.values.sortBy,'manual');
+ assert.equal(await move()({hostId:'local',agentId:'chat'},{hostId:'local',groupId:'local-folder',beforeId:'chat',beforeHostId:'remote'}),true);h.render();assert.deepEqual(tree().props.foldersForHost('local')[0].agentIds,['chat','host-agent:["remote","chat"]']);assert.equal(h.prefs.values.sortBy,undefined);
  h.owner.save=async()=>false;assert.equal(await move()({hostId:'remote',agentId:'chat'},{hostId:'local',groupId:null}),false);h.render();assert.equal(h.owner.values.assignments.length,2);assert.ok(h.nodes().some(n=>n.props.accessibilityRole==='alert'));
 });
 
-test('failed custom-order preference reports partial success without losing saved move',async()=>{
- const h=harness();await new Promise(r=>setImmediate(r));h.render();h.prefs.save=async()=>false;
- const move=h.nodes().find(n=>n.type==='ConversationDragProvider').props.move;
- assert.equal(await move({hostId:'local',agentId:'a'},{hostId:'local',groupId:'local-folder',beforeId:'b'}),true);h.render();assert.equal(h.owner.values.assignments[0].agentId,'a');assert.ok(h.nodes().some(n=>n.props.accessibilityRole==='alert'&&String(n.props.children).includes('custom order could not be enabled')));
+test('dragging one row preserves the sort preference and every other sibling through subsequent drops', async () => {
+  const h = harness(['c', 'a', 'b', 'd'].map(id => ({...localChat(), id, title:id})));
+  await new Promise(resolve => setImmediate(resolve));
+  Object.assign(h.prefs.values, { sortBy:'activity', sortDirection:'desc' });
+  let preferenceWrites = 0;
+  h.prefs.save = async () => { preferenceWrites++; return false; };
+  h.render();
+  const rows = () => h.nodes().filter(n => n.type === 'ConversationDropTarget' && n.props.destination.beforeId).map(n => n.props.destination);
+  const move = async (agentId, targetId, after = false) => {
+    const target = rows().find(d => d.beforeId === targetId);
+    assert.ok(target?.list);
+    const saved = await h.nodes().find(n => n.type === 'ConversationDragProvider').props.move({hostId:'local',agentId}, {...target,after});
+    h.render(); return saved;
+  };
+  assert.deepEqual(rows().map(d => d.beforeId), ['c','a','b','d']);
+  assert.equal(await move('c','b',true),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['a','b','c','d']);
+  assert.equal(await move('b','d',true),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['a','c','d','b']);
+  assert.equal(await move('d','a'),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['d','a','c','b']);
+  assert.equal(preferenceWrites,0);
+  assert.equal(h.prefs.values.sortBy,'activity');
+  assert.equal(h.owner.values.assignments,undefined);
+  h.owner.save = async () => false;
+  assert.equal(await move('b','d'),false);
+  assert.deepEqual(rows().map(d => d.beforeId), ['d','a','c','b']);
+  assert.ok(h.nodes().some(n=>n.props.accessibilityRole==='alert'));
 });
-
 
 test('top Filter contains original menu features and search is confined to dropdown header',async()=>{
  const h=harness();await new Promise(r=>setImmediate(r));h.render();assert.ok(h.find('Filter'));

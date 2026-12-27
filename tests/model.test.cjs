@@ -79,3 +79,13 @@ test('folders and projects can nest inside a top-level project while depth const
  const {relocateGroup}=moduleObject.exports;const state={mode:'folders',groups:[{id:'p',name:'Star',projectKey:'project',agentIds:['chat']},{id:'f',name:'Folder',agentIds:[]}],ungroupedOrder:[]};
  const next=relocateGroup(state,'f',{parentId:'p'});assert.equal(next.groups.find(g=>g.id==='f').parentId,'p');assert.equal(relocateGroup(next,'p',{parentId:'f'}),next);
 });
+
+test('legacy drop anchors resolve after native project rows are expanded', () => {
+  const {withProjectMembers,applyAssignments} = moduleObject.exports;
+  const raw={mode:'folders',groups:[{id:'studio',projectKey:'kit',name:'Studio Kit',agentIds:[]}],ungroupedOrder:[]};
+  const moves=[{hostId:'local',agentId:'dashboard',folderHostId:'local',groupId:'studio',beforeId:'dark'}];
+  const agents=['type','dark','button'].map(id=>({id,hostId:'local',workspace:{key:'w'}}));
+  const expanded=withProjectMembers(applyAssignments(raw,'local',moves),'local',[{key:'kit',workspaceKeys:['w']}],agents,moves);
+  assert.deepEqual(expanded.groups[0].agentIds,['type','dashboard','dark','button']);
+  assert.deepEqual(raw.groups[0].agentIds,[]);
+});

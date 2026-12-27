@@ -13,7 +13,7 @@ function harness(source={hostId:'local',groupId:'a'}) {
  const document={events:new Map(),addEventListener:node.addEventListener,removeEventListener:node.removeEventListener};node.ownerDocument=document;
  const context={current:{current:source},groups:()=>[{id:'a',name:'A',agentIds:[]},{id:'b',name:'B',agentIds:[]},{id:'child',name:'Child',parentId:'b',agentIds:[]}],async move(source,destination){moves.push({source,destination});return false}};
  const react={createContext:()=>({}),useContext:()=>context,useRef(value){const i=cursor++;if(!(i in states))states[i]={current:value};return states[i]},useState(value){const i=cursor++;if(!(i in states))states[i]=value;return[states[i],next=>states[i]=next]},useEffect(fn){const i=cursor++;if(!(i in states)){states[i]=true;effects.push(fn)}}};
- const jsx=(type,props)=>({type,props});const mod=load('../client/folder-drag.tsx',{'../shared/model':model,react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Platform:{OS:'web'}}});
+ const jsx=(type,props)=>({type,props});react.useLayoutEffect=react.useEffect;const mod=load('../client/folder-drag.tsx',{'./layout-motion':{folderMotionKey:source=>source.groupId},'../shared/model':model,react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Platform:{OS:'web'}}});
  const render=()=>{cursor=0;tree=component(props)};
  const mount=(name,p)=>{component=mod[name];props=p;render();tree.props.ref.current=node;effects.forEach(fn=>cleanup.push(fn()))};
  const transfer={types:['application/x-paseo-sidebar-folder'],data:{},setData(type,value){this.data[type]=value},getData(type){return this.data[type]||JSON.stringify(source)}};
@@ -61,4 +61,17 @@ test('a successful drop opens a collapsed destination even without a long hover'
 
 test('the shared sidebar heading promotes a folder while preserving its remote owner host',()=>{
  const h=harness({hostId:'remote',groupId:'a'});h.mount('FolderDropTarget',{hostId:'local',root:true,anyHost:true,view,children:'Heading'});h.node.events.get('drop')(h.event);assert.equal(h.moves.length,1);assert.equal(h.moves[0].destination.hostId,'remote');assert.equal(h.moves[0].destination.topLevel,true);h.cleanup();
+});
+
+test('project headings reorder instead of accidentally nesting or expanding', async () => {
+  const project = {id:'p1',projectKey:'one',name:'One',agentIds:[]};
+  const h = harness({hostId:'local',groupId:'p1',project});
+  let expanded = 0;
+  h.context.move = async (source,destination) => { h.moves.push({source,destination}); return true; };
+  h.mount('FolderDropTarget',{hostId:'local',group:{...project,id:'p2',projectKey:'two'},view,activate:()=>expanded++});
+  h.event.clientY = 122;
+  h.node.events.get('drop')(h.event); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.moves[0].destination.position,'after');
+  assert.equal(h.moves[0].destination.parentId,null); assert.equal(expanded,0);
+  h.cleanup();
 });

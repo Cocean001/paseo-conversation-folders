@@ -76,3 +76,18 @@ test('workspaces with no project stay visible in Unfiled and respect folder assi
   assert.equal(h.nodes().some(node => node.props.title === 'Unfiled'), false);
   assert.ok(h.nodes().some(node => node.props.reference?.key === 'local:solo'));
 });
+
+test('project order survives reversed host snapshots and the first explicit member', () => {
+  const workspaces = ['Studio','Atlas','Orbit'].map(name=>workspace('local', name));
+  const h=fixture({ workspaces });
+  const show=()=>{
+    h.render('Projects',{hosts:['local']});
+    return h.nodes().filter(node=>node.props.reference).map(node=>node.props.reference.id);
+  };
+  assert.deepEqual(show(),['Atlas','Orbit','Studio']);
+  workspaces.reverse();
+  h.context.foldersForHost=()=>[{id:'saved',projectKey:'local:Orbit',name:'Orbit',nativePosition:true,agentIds:['moved']}];
+  assert.deepEqual(show(),['Atlas','Orbit','Studio']);
+  h.context.options.branchOrders={local:['project:local:Studio','project:local:Atlas','project:local:Orbit']};
+  assert.deepEqual(show(),['Studio','Atlas','Orbit']);
+});

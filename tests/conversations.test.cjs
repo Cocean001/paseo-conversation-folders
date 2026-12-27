@@ -13,3 +13,20 @@ test('status filters combine with case-insensitive title search',()=>{
  assert.equal(matchesConversation({...a,status:'error'},{...defaults,filter:'errors'}),true);assert.equal(matchesConversation({...a,attentionReason:'error'},{...defaults,filter:'errors'}),true);
  assert.equal(matchesConversation({...a,status:'initializing'},{...defaults,filter:'running'}),true);
 });
+
+test('reorder survives filters and reload without changing another project or host', () => {
+  const {conversationList, reorderList, rowId} = mod.exports;
+  const refs = ['a','b','c','d'].map(id=>({hostId:'local',id}));
+  const base = conversationList(refs,defaults,'local',null,'project');
+  const id = x => rowId('local',x);
+  const first = reorderList(base.list,[],id('d'),id('b'),false);
+  const filtered = {key:base.list.key,ids:[id('d'),id('c')]};
+  const second = reorderList(filtered,first,id('c'),id('d'),false);
+  assert.deepEqual(second,['a','c','b','d'].map(id));
+  const opts = JSON.parse(JSON.stringify({...defaults,rowOrders:{[base.list.key]:second}}));
+  assert.deepEqual(conversationList(refs,opts,'local','new-metadata','project').rows.map(r=>r.id),['a','c','b','d']);
+  assert.deepEqual(conversationList(refs,opts,'local',null,'other').rows,refs);
+  assert.deepEqual(conversationList(refs,{...opts,sortBy:'title'},'local',null,'project').rows,refs);
+  assert.deepEqual(reorderList(base.list,[],rowId('remote','b'),id('b'),true),[id('a'),id('b'),rowId('remote','b'),id('c'),id('d')]);
+  assert.equal(reorderList(base.list,[],id('b'),id('c'),false),null);
+});
