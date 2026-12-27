@@ -36,6 +36,8 @@ export function selectTabMembers(tab: SidebarTab, members: readonly TabMember[],
     const includes = (id: string) => selected.has(memberKey(memberRef(hostId, id)));
     return {
       ...organization,
+      ...(organization.rowOrders ? { rowOrders: Object.fromEntries(Object.entries(organization.rowOrders)
+        .map(([key, ids]) => [key, ids.filter(id => selected.has(id))])) } : {}),
       groups: organization.groups.map(group => ({ ...group, agentIds: group.agentIds.filter(includes) })),
       ungroupedOrder: organization.ungroupedOrder.filter(includes),
       ...(organization.assignments ? { assignments: organization.assignments.filter(assignment => selected.has(memberKey(assignment))) } : {}),

@@ -48,3 +48,13 @@ test('manual view uses the active host and preserves unfiled and cross-host fold
   assert.deepEqual(nodes.at(-1).members, [{ hostId: 'local', agentId: 'unfiled' }]);
   assert.deepEqual(nodes[0].children[0].members, [{ hostId: 'remote', agentId: 'same' }]);
 });
+
+test('project pickers keep conversations without a project available once', () => {
+  for (const mode of ['project', 'server-project']) {
+    const input = fixture(mode);
+    input.agents.push({ hostId: 'remote', id: 'solo', workspace: { key: 'no-project' } });
+    const nodes = flatten(currentPickerTree(input));
+    const owners = nodes.filter(node => node.members.some(m => m.hostId === 'remote' && m.agentId === 'solo'));
+    assert.deepEqual(owners.map(node => node.title), ['Unfiled']);
+  }
+});

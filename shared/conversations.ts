@@ -1,7 +1,7 @@
 /** Presentation-only query policy shared by manual and automatic trees. */
 export type SortBy = 'activity' | 'created' | 'title' | 'manual';
 export type ConversationFilter = 'all' | 'running' | 'attention' | 'errors';
-export interface ConversationOptions { members?: readonly {hostId:string;agentId:string}[]; parents?: ReadonlySet<string>; pinned?: ReadonlySet<string>; showCounts?: boolean; loadingColor?: string; collapseVersion?: number; allCollapsed?: boolean; freshFolderId?: string; loadingEffect?: 'spinner' | 'orbit' | 'pulse' | 'dots' | 'bars'; sortBy: SortBy; sortDirection: 'asc' | 'desc'; filter: ConversationFilter; search: string; workspaceKeys?: readonly string[] }
+export interface ConversationOptions { branchOrders?: Record<string, string[]>; rowOrders?: Record<string, string[]>; members?: readonly {hostId:string;agentId:string}[]; parents?: ReadonlySet<string>; pinned?: ReadonlySet<string>; showCounts?: boolean; loadingColor?: string; collapseVersion?: number; allCollapsed?: boolean; freshFolderId?: string; loadingEffect?: 'spinner' | 'orbit' | 'pulse' | 'dots' | 'bars'; sortBy: SortBy; sortDirection: 'asc' | 'desc'; filter: ConversationFilter; search: string; workspaceKeys?: readonly string[] }
 export interface ConversationSnapshot { id: string; hostId: string; title: string | null; status: string; createdAt: string; lastActivityAt: string; requiresAttention: boolean; attentionReason: string | null; workspace?: { key: string }; background?: boolean; parentAgent?: { key: string } | null }
 export const defaultConversationOptions: ConversationOptions = { sortBy: 'activity', sortDirection: 'desc', filter: 'all', search: '' };
 // A prompt that opens with a pasted session id would spend a whole title line on it; search still sees the full title.
@@ -773,4 +773,48 @@ export function queryFilteredManualAgents(index: AgentIndex, options: Conversati
   const matched = index.nonBackground.filter(agent => matchesIndexed(agent, matcher));
   matched.sort(conversationOrder(options));
   return matched.map(a => a.ref);
+}
+
+/** Workspace snapshots can arrive in a different order after reconnecting. */
+export function projectOrder(a: { key: string; title?: string | null }, b: { key: string; title?: string | null }) {
+  return (a.title ?? '').localeCompare(b.title ?? '', undefined, {numeric:true, sensitivity:'base'}) || a.key.localeCompare(b.key);
+}
+
+type RowRef = { hostId: string; id: string };
+export interface RowList { key: string; ids: string[] }
+export const rowId = (hostId: string, id: string) => JSON.stringify([hostId, id]);
+
+/** Overlay only the saved slots. Filtered, new and disconnected rows keep their places. */
+export function restoreSlots<T>(base: readonly T[], order: readonly string[], key: (row: T) => string): T[] {
+  const byId = new Map(base.map(row => [key(row), row]));
+  const arranged: T[] = [];
+  for (const id of order) {
+    const row = byId.get(id);
+    if (row !== undefined) { arranged.push(row); byId.delete(id); }
+  }
+  let index = 0;
+  return base.map(row => byId.has(key(row)) ? row : arranged[index++]);
+}
+
+export function conversationList<T extends RowRef>(base: readonly T[], options: ConversationOptions, hostId: string, groupId: string | null, projectKey?: string) {
+  // A project keeps its identity when its first explicit member creates folder metadata.
+  const key = JSON.stringify([hostId, projectKey ? 'project' : 'group', projectKey ?? groupId,
+    options.sortBy, options.sortBy === 'manual' ? null : options.sortDirection]);
+  const id = (row: T) => rowId(row.hostId, row.id);
+  const saved = options.rowOrders?.[key];
+  const rows = saved ? restoreSlots(base, saved, id) : base;
+  return { rows, list: { key, ids: rows.map(id) } };
+}
+
+/** Move one row in the exact list the user saw, retaining hidden siblings on a filtered drag. */
+export function reorderList(list: RowList, previous: readonly string[], source: string, anchor: string, after: boolean) {
+  const visible = list.ids.filter(id => id !== source);
+  const index = visible.indexOf(anchor);
+  if (index < 0) return null;
+  visible.splice(index + Number(after), 0, source);
+  if (visible.length === list.ids.length && visible.every((id, i) => id === list.ids[i])) return null;
+  const slots = previous.filter(id => id !== source || list.ids.includes(source));
+  const known = new Set(slots);
+  for (const id of visible) if (!known.has(id)) slots.push(id);
+  return restoreSlots(slots, visible, id => id);
 }

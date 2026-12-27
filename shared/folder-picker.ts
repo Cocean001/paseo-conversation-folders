@@ -40,7 +40,7 @@ export function currentPickerTree({ mode, hosts, targetHost, groupsForHost, proj
   const members = (items: readonly PickerAgent[]) => items.map(agent => ({ hostId: agent.hostId, agentId: agent.id }));
   const projectMembers = (project: PickerProject) => {
     const keys = new Set(project.workspaceKeys);
-    return agents.filter(agent => keys.has(agent.workspace.key) && !assigned(agent));
+    return agents.filter(agent => agent.hostId === project.hostId && keys.has(agent.workspace.key) && !assigned(agent));
   };
   const folder = (hostId: string, group: Group): PickerBranch => ({
     id: JSON.stringify(['folder', hostId, group.id]), title: group.name, icon: group.projectKey ? 'project' : 'folder', projectKey: group.projectKey,
@@ -59,12 +59,17 @@ export function currentPickerTree({ mode, hosts, targetHost, groupsForHost, proj
     { id: JSON.stringify(['unfiled', targetHost]), title: 'Unfiled', icon: 'conversations', members: members(agents.filter(agent => agent.hostId === targetHost && !assigned(agent))), children: [] },
   ];
   const roots = allGroups.filter(({ group }) => !group.parentId && (group.topLevel || mode === 'project')).map(({ hostId, group }) => folder(hostId, group));
-  if (mode === 'project') return [...nativeProjects(), ...roots];
+  function unfiled(hostId?: string): PickerBranch[] {
+    const remaining = agents.filter(agent => (!hostId || agent.hostId === hostId) && !assigned(agent)
+      && !projects.some(project => project.hostId === agent.hostId && project.workspaceKeys.includes(agent.workspace.key)));
+    return remaining.length ? [{ id: JSON.stringify(['unfiled', hostId ?? 'all']), title: 'Unfiled', icon: 'folder', members: members(remaining), children: [] }] : [];
+  }
+  if (mode === 'project') return [...nativeProjects(), ...roots, ...unfiled()];
   return [
     ...hosts.map(host => ({
       id: JSON.stringify(['host', host.serverId]), title: host.label, icon: 'server',
       members: mode === 'server' ? members(agents.filter(agent => agent.hostId === host.serverId && !assigned(agent))) : [],
-      children: [...(mode === 'server-project' ? nativeProjects(host.serverId) : []), ...groupsOf(host.serverId).filter(group => !group.parentId && !group.topLevel).map(group => folder(host.serverId, group))],
+      children: [...(mode === 'server-project' ? [...nativeProjects(host.serverId), ...unfiled(host.serverId)] : []), ...groupsOf(host.serverId).filter(group => !group.parentId && !group.topLevel).map(group => folder(host.serverId, group))],
     })),
     ...roots,
   ];

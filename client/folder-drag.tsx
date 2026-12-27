@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createLayoutMotion, folderMotionKey, type MotionElement } from './layout-motion';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { canRelocateGroup, type Group, type GroupPlacement } from '../shared/model';
@@ -7,6 +8,10 @@ import { useSteadyControl } from './steady';
 
 export interface DragFolder { hostId: string; groupId: string; project?: Group }
 export interface FolderDestination extends GroupPlacement { hostId: string; project?: Group }
+// The header is the only drag handle; its branch is the visual unit that moves.
+export function markMotionBranch(view: View | null) {
+  if (Platform.OS === 'web') (view as unknown as Node | null)?.setAttribute?.('data-folder-branch', '');
+}
 const MIME = 'application/x-paseo-sidebar-folder';
 interface Event {
   clientY: number; relatedTarget?: unknown;
@@ -19,24 +24,34 @@ interface Node {
   removeEventListener(type: string, handler: (event: Event) => void): void;
   contains(node: unknown): boolean; getBoundingClientRect(): { top: number; height: number; bottom: number };
 }
-const Context = createContext<{
+interface FolderControls {
+  motion: ReturnType<typeof createLayoutMotion>;
+  surface: string;
   current: { current: DragFolder | null };
   lit: { current: (() => void) | null };
   groups(hostId: string): Group[];
   move(source: DragFolder, destination: FolderDestination): Promise<boolean>;
-} | null>(null);
-export function FolderDragProvider({ children, groups, move }: { children: ReactNode; groups(hostId: string): Group[]; move(source: DragFolder, destination: FolderDestination): Promise<boolean> }) {
+}
+const Context = createContext<FolderControls | null>(null);
+export const useFolderMotion = () => useContext(Context);
+export function FolderDragProvider({ children, groups, surface, move }: { children: ReactNode; surface: string; groups(hostId: string): Group[]; move(source: DragFolder, destination: FolderDestination): Promise<boolean> }) {
   const current = useRef<DragFolder | null>(null);
+  const ref = useRef<ReturnType<typeof createLayoutMotion> | null>(null);
+  if (!ref.current) ref.current = createLayoutMotion();
+  const motion = ref.current;
+  useLayoutEffect(() => { motion.commit(); });
+  useLayoutEffect(() => () => motion.cancel(), [motion]);
   const lit = useRef<(() => void) | null>(null);
   const groupsRef = useRef(groups); groupsRef.current = groups;
   const moveRef = useRef(move); moveRef.current = move;
-  const contextValue = useRef<{ current: { current: DragFolder | null }; lit: { current: (() => void) | null }; groups(hostId: string): Group[]; move(source: DragFolder, destination: FolderDestination): Promise<boolean> } | null>(null);
+  const surfaceRef = useRef(surface); surfaceRef.current = surface;
+  const contextValue = useRef<FolderControls | null>(null);
   if (!contextValue.current) {
     contextValue.current = {
-      current,
+      current, motion, get surface() { return surfaceRef.current; },
       lit,
       groups: hostId => groupsRef.current(hostId),
-      move: (source, destination) => moveRef.current(source, destination),
+      move: (source, destination) => motion.move(folderMotionKey(source), () => moveRef.current(source, destination), surfaceRef.current),
     };
   }
   return <Context.Provider value={contextValue.current}>{children}</Context.Provider>;
@@ -46,6 +61,14 @@ export function DragFolderRow({ source, children, disabled = false }: { source: 
   const [dragging, setDragging] = useState(false);
   const steady = useSteadyControl();
   const sourceRef = useRef(source); sourceRef.current = source;
+  const motion = context?.motion;
+  const key = folderMotionKey(source);
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || !ref.current || !motion) return;
+    const header = ref.current as unknown as MotionElement & { closest?(selector: string): MotionElement | null };
+    // The parent ref is attached after the handle's layout effect on first mount.
+    return motion.register(key, header, () => header.closest?.('[data-folder-branch]') ?? header);
+  }, [motion, key]);
   useEffect(() => {
     const element = ref.current as unknown as Node | null;
     if (Platform.OS !== 'web' || disabled || touch || !context || !element?.addEventListener) return;
@@ -67,7 +90,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
   const [over, setOver] = useState<'before' | 'after' | 'inside' | null>(null);
   const place = (source: DragFolder | null, y: number, rect: { top: number; height: number }): FolderDestination | null => {
     if (!context || !source || pending.current || (!anyHost && source.hostId !== hostId)) return null;
-    const edge = Math.min(8, rect.height / 4);
+    const edge = Math.min(12, rect.height / 3);
     // Projects only reorder among projects; nesting one inside another is never what a drop on a project means.
     // An open project's conversation list counts as its lower half, so the drop does not need to hit the header.
     const projectOnProject = !!source.project && !!group?.projectKey;
@@ -91,7 +114,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
       if (!next) return null;
       return { position: next.position ?? 'inside', commit: async () => {
         pending.current = true;
-        try { const saved = await context.move(value, next); if (saved) activateRef.current?.(); return saved; } finally { pending.current = false; }
+        try { const saved = await context.move(value, next); if (saved && !next.position) activateRef.current?.(); return saved; } finally { pending.current = false; }
       } };
     },
   }) : undefined, [touch, context]);
@@ -126,7 +149,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
         const payload = JSON.parse(event.dataTransfer.getData(MIME));
         if (payload.hostId !== source.hostId || payload.groupId !== source.groupId) return;
         context.current.current = null; pending.current = true;
-        void context.move(source, next).then(saved => { if (saved) activateRef.current?.(); }).catch(() => false).finally(() => { pending.current = false; });
+        void context.move(source, next).then(saved => { if (saved && !next.position) activateRef.current?.(); }).catch(() => false).finally(() => { pending.current = false; });
       } catch { context.current.current = null; }
     };
     const handlers = [['dragenter', enter], ['dragover', enter], ['dragleave', leave], ['drop', drop]] as const;

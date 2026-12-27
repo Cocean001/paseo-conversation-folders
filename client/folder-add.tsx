@@ -63,7 +63,7 @@ function FolderAddDialog({ hostId, group, view, openedRevision, onClose }: { hos
   const { addConversations, pickerTree: providedPickerTree, getPickerTree } = useConversationView();
   const pickerTree = providedPickerTree ?? getPickerTree?.() ?? [];
   const hosts = useHosts();
-  const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName }) });
+  const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName || undefined }) });
   const buckets = useAgents({ groupBy: agent => agent.workspace.key });
   const [pickerView, setPickerView] = useState<'current' | 'original'>('current');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());

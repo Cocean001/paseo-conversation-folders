@@ -1,7 +1,7 @@
 import { currentPickerTree } from '../shared/folder-picker';
 import { FolderAdd } from './folder-add';
 import { ConversationViewContext } from './conversation-view';
-import { FolderDragProvider, DragFolderRow, FolderDropTarget, type DragFolder, type FolderDestination } from './folder-drag';
+import { FolderDragProvider, DragFolderRow, markMotionBranch, FolderDropTarget, type DragFolder, type FolderDestination } from './folder-drag';
 import { SidebarTabsView, type SidebarTabScope, type SidebarTabControls } from './sidebar-tabs';
 import { ConversationActions } from './conversation-actions';
 import { touchMenu, openPaseoPath, transcriptSearchPath } from './web';
@@ -9,7 +9,7 @@ import { TouchDragProvider, TouchScrollView, useTouchDrag } from './touch-drag';
 import { SteadyProvider, useSteadyList } from './steady';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
 import { ConversationDragProvider, DragConversationRow, ConversationDropTarget, type DragConversation, type ConversationDestination } from './drag-and-drop';
-import { createAgentIndexCollector, conversationOrder, matchesConversation, defaultConversationOptions, queryActiveAgents, queryFilteredManualAgents, queryFolderStates, queryHostCounts, queryPinnedAgents, shownTitle, type AgentIndex, type ConversationOptions, type ProjectGroupEntry } from '../shared/conversations';
+import { createAgentIndexCollector, conversationList, projectOrder, reorderList, restoreSlots, rowId, type RowList, conversationOrder, matchesConversation, defaultConversationOptions, queryActiveAgents, queryFilteredManualAgents, queryFolderStates, queryHostCounts, queryPinnedAgents, shownTitle, type AgentIndex, type ConversationOptions, type ProjectGroupEntry } from '../shared/conversations';
 import { DropdownMenu, type DropdownAnchor, type DropdownItem } from './dropdown-menu';
 import type { AgentRef, PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { useAgent, useAgents, useHosts, useSettings, useRpc, useWorkspaces } from '@getpaseo/plugin/client';
@@ -20,7 +20,7 @@ import { organization, hostOrganizations, displayPreferences, pinnedConversation
 import { PinsContext, pinKey, type Pins } from './pins';
 import { hostContext, transcriptSearch } from '../shared/host-context';
 import { AutomaticTree, ProjectFolder } from './automatic-tree';
-import { removeGroup, relocateGroup, memberId, memberRef, containsMember, applyAssignments, withProjectMembers } from '../shared/model';
+import { removeGroup, relocateGroup, memberRef, containsMember, applyAssignments, withProjectMembers } from '../shared/model';
 import { t, useAppLanguage } from './i18n';
 import { ViewStateProvider, useBranchOpen, useViewState } from './view-state';
 import type { ReactNode } from 'react';
@@ -40,7 +40,7 @@ function useMemoRef<T>(compute: () => T, deps: readonly unknown[]): T {
 }
 const memoize = memo ?? (<P extends object>(component: (props: P) => ReactNode) => component);
 
-const PROJECTS_QUERY = { groupBy: (workspace: any) => ({ key: workspace.project.key, title: workspace.projectDisplayName }) };
+const PROJECTS_QUERY = { groupBy: (workspace: any) => workspace.project ? { key: workspace.project.key, title: workspace.projectDisplayName ?? undefined } : [] };
 const LABELS_QUERY = { groupBy: (workspace: any) => workspace.labels };
 const BACKGROUND_QUERY = { where: (workspace: any) => workspace.background };
 const EMPTY_HOSTS: readonly string[] = [];
@@ -149,14 +149,15 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [listWidth, setListWidth] = useState(0);
   const narrow = listWidth > 0 && listWidth < 280;
   const [freshFolderId, setFreshFolderId] = useState<string | undefined>();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [moveSelection, setMoveSelection] = useState<DragConversation | 'choosing' | null>(null);
+  const selected = moveSelection === 'choosing' ? null : moveSelection;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [folderSaving, setFolderSaving] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [sortHint, setSortHint] = useState(false);
   useEffect(() => { if (!sortHint) return; const timer = setTimeout(() => setSortHint(false), 8000); return () => clearTimeout(timer); }, [sortHint]);
-  const folderRevision = useRef<{ hostId: string; revision: string } | null>(null);
+  const folderRevision = useRef<{ hostId: string; viewHost: string; revision: string } | null>(null);
   const [folderFocused, setFolderFocused] = useState(false);
   const folderInput = useRef<TextInput>(null);
   useEffect(() => { if (editing) folderInput.current?.focus(); else folderInput.current?.blur(); }, [editing]);
@@ -171,6 +172,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   const projects = useWorkspaces(PROJECTS_QUERY);
+  const workspaceRefs = useWorkspaces({});
   const labels = useWorkspaces(LABELS_QUERY);
   const background = useWorkspaces(BACKGROUND_QUERY);
   const workspaceKeys = useMemoRef(() => {
@@ -178,8 +180,8 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     const blockedBackground = new Set(options.showBackground === false ? background.map(workspace => workspace.key) : []);
     const allowedProjects = new Set(projects.filter(project => projectFilter.includes(project.key)).flatMap(project => project.items.map(workspace => workspace.key)));
     const allowedLabels = new Set(labels.filter(label => labelFilter.includes(label.key)).flatMap(label => label.items.map(workspace => workspace.key)));
-    return [...new Set(projects.flatMap(project => project.items.map(workspace => workspace.key)))].filter(key => !blockedBackground.has(key) && (!projectFilter.length || allowedProjects.has(key)) && (!labelFilter.length || allowedLabels.has(key)));
-  }, [projectFilter, labelFilter, options.showBackground, background, projects, labels]);
+    return workspaceRefs.map(workspace => workspace.key).filter(key => !blockedBackground.has(key) && (!projectFilter.length || allowedProjects.has(key)) && (!labelFilter.length || allowedLabels.has(key)));
+  }, [projectFilter, labelFilter, options.showBackground, background, projects, labels, workspaceRefs]);
   const agentCollector = useMemoRef(() => createAgentIndexCollector(), []);
   const rawAgentGroups = useAgents(agentCollector.query);
   const agentIndex = useMemoRef(() => agentCollector.read(rawAgentGroups), [agentCollector, rawAgentGroups]);
@@ -195,9 +197,10 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const alertedParents = agentIndex.alertedParents;
   const hostCounts = useMemoRef(() => queryHostCounts(agentIndex, tabMembers), [agentIndex, tabMembers]);
   const projectsByKey = useMemoRef(() => new Map<string, ProjectGroupEntry>(projects.map(project => [project.key, project])), [projects]);
+  const rowOrders = settings.status === 'ready' ? settings.values.rowOrders : undefined;
   const conversationOptions = useMemoRef<ConversationOptions>(() => ({
-    parents, pinned: pinnedKeys, ...(tabMembers ? { members: tabMembers } : {}), ...defaultConversationOptions, ...options, search, workspaceKeys, freshFolderId,
-  }), [parents, pinnedKeys, tabMembers, options.loadingColor, options.loadingEffect, options.showBackground, options.sortBy, options.sortDirection, options.filter, options.grouping, options.showServer, options.showTabs, options.tabStyle, options.showCounts, options.multilineTitles, search, workspaceKeys, freshFolderId]);
+    rowOrders, parents, pinned: pinnedKeys, ...(tabMembers ? { members: tabMembers } : {}), ...defaultConversationOptions, ...options, search, workspaceKeys, freshFolderId,
+  }), [rowOrders, parents, pinnedKeys, tabMembers, options.loadingColor, options.loadingEffect, options.showBackground, options.sortBy, options.sortDirection, options.filter, options.grouping, options.showServer, options.showTabs, options.tabStyle, options.showCounts, options.multilineTitles, search, workspaceKeys, freshFolderId]);
   // Long first-prompt titles read better on two lines where there is room; each device can choose.
   const titleLines = viewApi?.titleLines ?? (options.multilineTitles || narrow && !short ? 2 : touchMenu(view) || short ? 1 : 2);
   const detailed = titleLines === 2;
@@ -222,6 +225,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const settingsValues = settings.status === 'ready' ? settings.values : null;
   const extraHostsMap = extraSettings.status === 'ready' ? extraSettings.values.hosts : null;
   const rawHostState = (hostId: string) => hostId === ownerHost ? settingsValues : extraHostsMap ? extraHostsMap[hostId] ?? { mode: 'folders' as const, groups: [], ungroupedOrder: [] } : null;
+  const savedAssignments = settingsValues?.assignments ?? [];
   const assignments = useMemoRef(() => (settingsValues?.assignments ?? []).filter(assignment => assignment.groupId === null || rawHostState(assignment.folderHostId)?.groups.some(group => group.id === assignment.groupId)), [settingsValues, settingsValues?.assignments, settingsValues?.groups, extraHostsMap, ownerHost]);
   const projectWorkspaceList = useMemoRef(() => projects.map(project => ({ key: project.key, workspaceKeys: project.items.map(workspace => workspace.key) })), [projects]);
   const flatNativeAgents = agentIndex.all;
@@ -267,13 +271,14 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   if (targetHost !== ownerHost && extraSettings.status !== 'ready') return <Text style={{ color: c.foregroundMuted, padding: 12 }}>{extraSettings.status === 'loading' ? t('Loading folders…') : extraSettings.error}</Text>;
   if (settings.status !== 'ready') return <View style={{ padding: 12 }}><Text style={{ color: c.foregroundMuted }}>{settings.status === 'loading' ? t('Loading folders…') : settings.error}</Text></View>;
   const state = hostState(targetHost!) ?? settings.values;
+  const branchOrders = Object.fromEntries(hosts.map(host => [host.serverId, rawHostState(host.serverId)?.branchOrder ?? []]));
   const displayedState = presentationHostState(targetHost!) ?? state;
-  async function save(next: typeof state): Promise<boolean> {
+  async function saveFolderEdit(hostId: string, next: typeof state): Promise<boolean> {
     if (pending.current) return false;
     pending.current = true;
     try {
-      if (targetHost === ownerHost && settings.status === 'ready') return await settings.save({ ...next, assignments: (settings.values.assignments ?? []).filter(item => item.folderHostId !== ownerHost || item.groupId === null || next.groups.some(group => group.id === item.groupId)) }, settings.revision);
-      if (targetHost && extraSettings.status === 'ready') return await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [targetHost]: next } }, extraSettings.revision);
+      if (hostId === ownerHost) return settings.status === 'ready' && await settings.save(next, settings.revision);
+      if (extraSettings.status === 'ready') return await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [hostId]: next } }, extraSettings.revision);
       return false;
     } finally { pending.current = false; }
   }
@@ -281,13 +286,25 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     if (pending.current || settings.status !== 'ready' || source.hostId !== destination.hostId) return false;
     const current = rawHostState(source.hostId);
     if (!current) return false;
-    const unplaced = (list: Array<import('../shared/model').Group | undefined>) => list.filter((group, index): group is import('../shared/model').Group => !!group && !current.groups.some(existing => existing.id === group.id || existing.projectKey === group.projectKey) && list.findIndex(other => other?.projectKey === group.projectKey) === index);
-    // In the project view every unplaced project joins the saved order at its on-screen position, so one drag never reshuffles the rest.
-    const shown = options.grouping === 'project' && (source.project || destination.project) ? unplaced(projects.filter(project => project.items[0]?.hostId === source.hostId).map(project => ({ id: `project:${project.key}`, projectKey: project.key, name: (project.title || 'Project').slice(0, 60), agentIds: [] }))) : [];
-    const additions = unplaced([source.project, destination.project]).filter(group => !shown.some(item => item.projectKey === group.projectKey));
-    const prepared = { ...current, groups: [...shown, ...current.groups, ...additions] };
-    const next = relocateGroup(prepared, source.groupId, destination);
+    const isProjectView = options.grouping === 'project' || options.grouping === 'server-project';
+    const additions = [source.project, destination.project].filter((group): group is import('../shared/model').Group =>
+      !!group && !current.groups.some(existing => existing.id === group.id || existing.projectKey === group.projectKey));
+    const prepared = { ...current, groups: [...current.groups, ...additions.map(group => ({ ...group, agentIds: [], nativePosition: true }))] };
+    let next = relocateGroup(prepared, source.groupId, destination);
     if (next === prepared) { setFolderError('Folders support two levels. Move a folder without children into a top-level folder.'); return false; }
+    if (isProjectView && destination.siblingId && !destination.parentId && (!destination.topLevel || options.grouping === 'project')) {
+      // Native projects and saved folders share a visible list but not a storage array.
+      const identity = (group: import('../shared/model').Group) => group.projectKey ? 'project:' + group.projectKey : group.id;
+      const native = projects.filter(p => p.items[0]?.hostId === source.hostId && !current.groups.some(g => g.projectKey === p.key && !g.nativePosition)).sort(projectOrder).map(p => 'project:' + p.key);
+      const roots = current.groups.filter(g => !g.parentId && !g.nativePosition && (!g.topLevel || options.grouping === 'project')).map(identity);
+      const ids = restoreSlots([...native, ...roots], current.branchOrder ?? [], id => id);
+      const moving = prepared.groups.find(g => g.id === source.groupId)!;
+      const anchor = prepared.groups.find(g => g.id === destination.siblingId)!;
+      const order = reorderList({key:'branches', ids}, current.branchOrder ?? [], identity(moving), identity(anchor), destination.position === 'after');
+      if (!order) return true;
+      // Reordering peers needs no new project memberships or changes to other views.
+      next = { ...(ids.includes(identity(moving)) ? current : next), branchOrder: order };
+    }
     pending.current = true; setFolderError(null);
     try {
       const ok = source.hostId === ownerHost ? await settings.save(next, settings.revision) : extraSettings.status === 'ready' ? await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [source.hostId]: next } }, extraSettings.revision) : false;
@@ -297,41 +314,62 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     } catch { setFolderError('Could not move folder. Check the server connection and try again.'); return false; }
     finally { pending.current = false; }
   }
-  // In the project view a newly placed project keeps its on-screen position: every unplaced project is saved in screen order with it.
-  const withPlacedProject = (hostId: string, groups: readonly import('../shared/model').Group[], placed: import('../shared/model').Group) => options.grouping !== 'project' ? [...groups, placed] : [
-    ...projects.filter(project => project.items[0]?.hostId === hostId && !groups.some(group => group.projectKey === project.key)).map(project => project.key === placed.projectKey ? placed : { id: `project:${project.key}`, projectKey: project.key, name: (project.title || 'Project').slice(0, 60), agentIds: [] }),
-    ...groups, ...(projects.some(project => project.key === placed.projectKey && project.items[0]?.hostId === hostId) ? [] : [placed]),
-  ];
   async function dropConversation(source: DragConversation, destination: ConversationDestination): Promise<boolean> {
     if (pending.current || settings.status !== 'ready') return false;
-    const current = hostState(destination.hostId);
+    const current = rawHostState(destination.hostId);
     const projectGroupId = destination.projectKey ? current?.groups.find(group => group.projectKey === destination.projectKey)?.id ?? `project-${Date.now().toString(36)}` : undefined;
     const groupId = projectGroupId ?? destination.groupId;
     if (!current || (!destination.projectKey && groupId !== null && !current.groups.some(group => group.id === groupId))) { setFolderError('This folder is no longer available.'); return false; }
     if (groupId === null && source.hostId !== destination.hostId) { setFolderError('Unfiled belongs to the conversation’s original host.'); return false; }
     if (destination.beforeId === source.agentId && (destination.beforeHostId ?? destination.hostId) === source.hostId) return true;
-    // Sorted automatically, a list cannot hold a dropped position. A drop back into the row's own list changes nothing
-    // (on a phone that is mostly a long press that moved), and no drop switches every device to Custom order.
-    const customOrder = options.sortBy === 'manual';
+    // Old clients without a row snapshot retain the original automatic-sort policy.
     const from = source.from;
-    if (!customOrder && from && from.hostId === destination.hostId && from.groupId === destination.groupId && from.projectKey === destination.projectKey) { setSortHint(true); return false; }
+    const automatic = !destination.list && options.sortBy !== 'manual';
+    if (automatic && from && from.hostId === destination.hostId && from.groupId === destination.groupId && from.projectKey === destination.projectKey) {
+      setSortHint(true); return false;
+    }
+    let rowOrders = settings.values.rowOrders;
+    let sameList = false;
+    if (destination.list) {
+      const { list } = destination;
+      const moved = rowId(source.hostId, source.agentId);
+      // A header drop appends; dropping back on the current header changes nothing.
+      if (!destination.beforeId && list.ids.includes(moved)) return true;
+      const anchor = destination.beforeId ? rowId(destination.beforeHostId ?? destination.hostId, destination.beforeId) : list.ids.at(-1);
+      const ids = anchor ? reorderList(list, rowOrders?.[list.key] ?? [], moved, anchor, !destination.beforeId || !!destination.after) : [moved];
+      if (!ids) return true;
+      sameList = list.ids.includes(moved);
+      rowOrders = { ...rowOrders, [list.key]: ids };
+    }
     pending.current = true; setFolderError(null);
     try {
-      const nextAssignments = [...assignments.filter(item => item.hostId !== source.hostId || item.agentId !== source.agentId), { hostId: source.hostId, agentId: source.agentId, folderHostId: destination.hostId, groupId, ...(destination.beforeId && customOrder ? { beforeId: destination.beforeId, beforeHostId: destination.beforeHostId ?? destination.hostId } : {}) }];
-      const newProjectGroup = destination.projectKey && !current.groups.some(group => group.id === groupId) ? { id: groupId!, projectKey: destination.projectKey, name: (destination.projectTitle || 'Project').slice(0, 60), agentIds: [] } : null;
+      // A reorder within a list must never convert native members to explicit assignments.
+      const nextAssignments = sameList ? savedAssignments : [...savedAssignments.filter(item => item.hostId !== source.hostId || item.agentId !== source.agentId), { hostId: source.hostId, agentId: source.agentId, folderHostId: destination.hostId, groupId, ...(!destination.list && !automatic && destination.beforeId ? { beforeId: destination.beforeId, beforeHostId: destination.beforeHostId ?? destination.hostId } : {}) }];
+      const newProjectGroup = !sameList && destination.projectKey && !current.groups.some(group => group.id === groupId) ? { id: groupId!, nativePosition: true, projectKey: destination.projectKey, name: (destination.projectTitle || 'Project').slice(0, 60), agentIds: [] } : null;
       if (newProjectGroup && destination.hostId !== ownerHost && !tabScope) {
-        if (extraSettings.status !== 'ready' || !await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [destination.hostId]: { ...current, groups: withPlacedProject(destination.hostId, current.groups, newProjectGroup) } } }, extraSettings.revision)) { setFolderError('Could not prepare project folder. Try again.'); return false; }
+        if (extraSettings.status !== 'ready' || !await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [destination.hostId]: { ...current, groups: [...current.groups, newProjectGroup] } } }, extraSettings.revision)) { setFolderError('Could not prepare project folder. Try again.'); return false; }
       }
-      const nextOwner = { ...settings.values, ...(newProjectGroup && destination.hostId === ownerHost ? { groups: withPlacedProject(destination.hostId, settings.values.groups, newProjectGroup) } : {}), assignments: nextAssignments };
+      const nextOwner = {
+        ...settings.values,
+        ...(rowOrders ? { rowOrders } : {}),
+        ...(newProjectGroup && destination.hostId === ownerHost ? { groups: [...settings.values.groups, newProjectGroup] } : {}),
+        ...(!sameList ? { assignments: nextAssignments } : {}),
+      };
       const saved = tabScope
-        ? await tabScope.saveOrganization(nextOwner, settings.revision, newProjectGroup && destination.hostId !== ownerHost ? { ...tabScope.tab.hosts, [destination.hostId]: { ...current, groups: withPlacedProject(destination.hostId, current.groups, newProjectGroup) } } : undefined)
+        ? await tabScope.saveOrganization(nextOwner, settings.revision, newProjectGroup && destination.hostId !== ownerHost ? { ...tabScope.tab.hosts, [destination.hostId]: { ...current, groups: [...current.groups, newProjectGroup] } } : undefined)
         : await settings.save(nextOwner, settings.revision);
       if (!saved) { setFolderError('Could not move conversation. Refresh settings and try again.'); return false; }
-      if (destination.beforeId && !customOrder) setSortHint(true);
-      expand(destination.groupId ?? 'ungrouped');
+      if (automatic && destination.beforeId) setSortHint(true);
+      expand(groupId ?? 'ungrouped');
       return true;
     } catch { setFolderError('Could not move conversation. Check the host connection.'); return false; }
     finally { pending.current = false; }
+  }
+  function moveSelected(destination: ConversationDestination) {
+    if (!selected) return;
+    void dropConversation(selected, destination).then(ok => {
+      if (ok) setMoveSelection(current => current === selected ? null : current);
+    });
   }
   async function addConversations(sources: readonly AgentRef[], destination: ConversationDestination, revision?: string): Promise<boolean> {
     if (pending.current || settings.status !== 'ready' || revision !== settings.revision) return false;
@@ -340,25 +378,25 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     pending.current = true;
     try {
       const keys = new Set(sources.map(source => JSON.stringify([source.hostId, source.id])));
-      const nextAssignments = [...assignments.filter(assignment => !keys.has(JSON.stringify([assignment.hostId, assignment.agentId]))), ...sources.map(source => ({hostId:source.hostId,agentId:source.id,folderHostId:destination.hostId,groupId:destination.groupId}))];
+      const nextAssignments = [...savedAssignments.filter(assignment => !keys.has(JSON.stringify([assignment.hostId, assignment.agentId]))), ...sources.map(source => ({hostId:source.hostId,agentId:source.id,folderHostId:destination.hostId,groupId:destination.groupId}))];
       const saved = await settings.save({...settings.values, assignments:nextAssignments}, settings.revision);
       if (saved) expand(destination.groupId!);
       return saved;
     } finally { pending.current = false; }
   }
   const activeAgentKey = view.active.agent?.key;
-  function conversationRow(reference: AgentRef, groupId: string | null, folderHostId = reference.hostId, project?: {key:string;title:string}) {
+  function conversationRow(reference: AgentRef, groupId: string | null, folderHostId = reference.hostId, project?: {key:string;title:string}, list?: RowList) {
     const kids = subtasksOf(reference.key);
-    if (kids?.length) return <SubtaskGroup key={reference.key} parentKey={reference.key} kids={kids} alert={alertedParents.has(reference.key)} row={chip => parentRow(reference, groupId, folderHostId, project, chip)} child={child => <ConversationRow key={child.key} nested loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={child} view={view} selected={activeAgentKey === child.key} ownerHost={ownerHost} moving={false} select={() => {}} />} />;
-    return parentRow(reference, groupId, folderHostId, project);
+    if (kids?.length) return <SubtaskGroup key={reference.key} parentKey={reference.key} kids={kids} alert={alertedParents.has(reference.key)} row={chip => parentRow(reference, groupId, folderHostId, project, chip, list)} child={child => <ConversationRow key={child.key} nested loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={child} view={view} selected={activeAgentKey === child.key} ownerHost={ownerHost} moving={false} select={() => {}} />} />;
+    return parentRow(reference, groupId, folderHostId, project, undefined, list);
   }
-  function parentRow(reference: AgentRef, groupId: string | null, folderHostId: string, project?: {key:string;title:string}, subtasks?: SubtaskChip) {
-    return <ConversationDropTarget key={reference.key} destination={{ hostId: folderHostId, groupId, beforeId: reference.id, beforeHostId: reference.hostId, ...(project ? {projectKey:project.key,projectTitle:project.title} : {}) }} view={view}>
-      <DragConversationRow source={{ hostId: reference.hostId, agentId: reference.id, from: { hostId: folderHostId, groupId, ...(project ? { projectKey: project.key } : {}) } }}><ConversationRow drag={{ hostId: reference.hostId, agentId: reference.id }} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} selected={activeAgentKey === reference.key} ownerHost={ownerHost} moving={options.grouping === 'manual' && selected !== null} select={id => setSelected(memberId(targetHost!, reference.hostId, id))} detailed={detailed} subtasks={subtasks} serverLabel={hosts.length > 1 && (groupId !== null || options.showServer) ? hosts.find(host => host.serverId === reference.hostId)?.label || 'Disconnected server' : undefined} /></DragConversationRow>
+  function parentRow(reference: AgentRef, groupId: string | null, folderHostId: string, project?: {key:string;title:string}, subtasks?: SubtaskChip, list?: RowList) {
+    return <ConversationDropTarget key={reference.key} destination={{ hostId: folderHostId, groupId, list, beforeId: reference.id, beforeHostId: reference.hostId, ...(project ? {projectKey:project.key,projectTitle:project.title} : {}) }} view={view}>
+      <DragConversationRow source={{ hostId: reference.hostId, agentId: reference.id, from: { hostId: folderHostId, groupId, ...(project ? { projectKey: project.key } : {}) } }}><ConversationRow drag={{ hostId: reference.hostId, agentId: reference.id }} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} selected={activeAgentKey === reference.key} ownerHost={ownerHost} moving={options.grouping === 'manual' && moveSelection !== null} select={id => setMoveSelection({hostId:reference.hostId,agentId:id})} detailed={detailed} subtasks={subtasks} serverLabel={hosts.length > 1 && (groupId !== null || options.showServer) ? hosts.find(host => host.serverId === reference.hostId)?.label || 'Disconnected server' : undefined} /></DragConversationRow>
     </ConversationDropTarget>;
   }
   async function createHostFolder(hostId: string, name: string) {
-    const current = hostState(hostId);
+    const current = rawHostState(hostId);
     if (!current || pending.current) return false;
     pending.current = true;
     try {
@@ -371,13 +409,13 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     } finally { pending.current = false; }
   }
   async function folderAction(hostId: string, group: import('../shared/model').Group, action: 'rename' | 'child' | 'delete') {
-    setPickedHost(hostId); setFolderError(null);
+    setFolderError(null);
     if (action === 'delete') {
-      const current = hostState(hostId); if (!current || pending.current) return;
+      const current = rawHostState(hostId); if (!current || pending.current) return;
       pending.current = true;
       try {
         const removed = removeGroup(current, group.id);
-        const next = { ...removed, ...(hostId === ownerHost ? { assignments: assignments.filter(item => item.folderHostId !== hostId || item.groupId !== group.id) } : {}) };
+        const next = { ...removed, ...(hostId === ownerHost ? { assignments: savedAssignments.filter(item => item.folderHostId !== hostId || item.groupId !== group.id) } : {}) };
         const ok = hostId === ownerHost && settings.status === 'ready' ? await settings.save(next, settings.revision) : extraSettings.status === 'ready' ? await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [hostId]: next } }, extraSettings.revision) : false;
         if (!ok) setFolderError('Could not delete folder. Please try again.');
       } catch { setFolderError('Could not delete folder. Check the connection.'); }
@@ -386,22 +424,33 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     }
     setParentId(action === 'child' ? group.id : undefined);
     setRenaming(action === 'rename' ? group.id : null);
-    folderRevision.current = { hostId, revision: (hostId === ownerHost && settings.status === 'ready' ? settings.revision : extraSettings.status === 'ready' ? extraSettings.revision : '') };
+    rememberFolderRevision(hostId);
     setDraft(action === 'rename' ? group.name : ''); setEditing(true);
   }
   function toggle(id: string) { viewApi?.setOpen(folderKey(id), !isExpanded(id)); }
-  function rememberFolderRevision() { folderRevision.current = { hostId: targetHost!, revision: targetHost === ownerHost && settings.status === 'ready' ? settings.revision : extraSettings.status === 'ready' ? extraSettings.revision : '' }; }
+  function folderVersion(hostId: string) {
+    const hostSettings = hostId === ownerHost ? settings : extraSettings;
+    return hostSettings.status === 'ready' ? hostSettings.revision : undefined;
+  }
+  function rememberFolderRevision(hostId = targetHost!) {
+    const revision = folderVersion(hostId);
+    folderRevision.current = revision === undefined ? null : { hostId, viewHost: targetHost!, revision };
+  }
   function closeFolderEditor() { if (!folderSaving) { folderRevision.current = null; setEditing(false); setRenaming(null); setFolderError(null); } }
   async function create() {
     const name = draft.trim(); if (!editing || !name || pending.current || folderSaving || settings.status !== 'ready') return;
-    const revision = targetHost === ownerHost ? settings.revision : extraSettings.status === 'ready' ? extraSettings.revision : '';
-    if (!folderRevision.current || folderRevision.current.hostId !== targetHost || folderRevision.current.revision !== revision) { setFolderError('Folders changed on another client. Cancel and reopen this editor before saving.'); return; }
+    const edit = folderRevision.current;
+    // Never persist the display projection: it includes temporary cross-host moves.
+    const current = edit && rawHostState(edit.hostId);
+    if (!edit || !current || edit.viewHost !== targetHost || edit.revision !== folderVersion(edit.hostId)) {
+      setFolderError('Folders changed on another client. Cancel and reopen this editor before saving.'); return;
+    }
     setFolderSaving(true); setFolderError(null);
     try {
       const id = `group-${Date.now().toString(36)}`;
-      const groups = renaming ? state.groups.map(g => g.id === renaming ? { ...g, name } : g) : [...state.groups, { id, name, agentIds: [], ...(parentId ? { parentId } : options.grouping !== 'manual' ? { topLevel: true } : {}) }];
+      const groups = renaming ? current.groups.map(g => g.id === renaming ? { ...g, name } : g) : [...current.groups, { id, name, agentIds: [], ...(parentId ? { parentId } : options.grouping !== 'manual' ? { topLevel: true } : {}) }];
       if (!renaming) setFreshFolderId(id);
-      if (await save({ ...state, groups })) { setDraft(''); setEditing(false); setRenaming(null); }
+      if (await saveFolderEdit(edit.hostId, { ...current, groups })) { setDraft(''); setEditing(false); setRenaming(null); }
       else setFolderError('Could not save. Please try again.');
     } catch { setFolderError('Could not save. Check the server connection and try again.'); }
     finally { setFolderSaving(false); }
@@ -413,7 +462,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const sortNames = { activity: t('Last activity'), created: t('Creation time'), title: t('Title'), manual: t('Custom order') };
   const viewMenu: DropdownItem[] = [
     ...(filtersActive ? [{ id: 'clear', icon: 'close' as const, label: t('Clear filters'), onSelect: () => { setProjectFilter([]); setLabelFilter([]); setPickedHost(null); void option({ filter: 'all' }); setShowOptions(false); } }] : []),
-    { id: 'grouping', icon: 'folder', label: t('Group by'), value: groupingNames[options.grouping], items: (Object.keys(groupingNames) as Array<keyof typeof groupingNames>).map(grouping => ({ id: grouping, icon: ({ manual: 'folder', server: 'server', project: 'project', 'server-project': 'globe' } as const)[grouping], label: groupingNames[grouping], checked: options.grouping === grouping, onSelect: () => { void option({ grouping }); setSelected(null); } })) },
+    { id: 'grouping', icon: 'folder', label: t('Group by'), value: groupingNames[options.grouping], items: (Object.keys(groupingNames) as Array<keyof typeof groupingNames>).map(grouping => ({ id: grouping, icon: ({ manual: 'folder', server: 'server', project: 'project', 'server-project': 'globe' } as const)[grouping], label: groupingNames[grouping], checked: options.grouping === grouping, onSelect: () => { void option({ grouping }); setMoveSelection(null); } })) },
     { id: 'sort', icon: 'sort', label: t('Sort by'), value: sortNames[conversationOptions.sortBy], items: [
       ...(['activity','created','title','manual'] as const).map(sortBy => ({ id: sortBy, icon: ({ activity: 'clock', created: 'plus', title: 'title', manual: 'move' } as const)[sortBy], label: sortNames[sortBy], checked: conversationOptions.sortBy === sortBy, onSelect: () => { void option({ sortBy }); } })),
       { id: 'asc', label: t('Ascending'), separatorBefore: true, checked: conversationOptions.sortDirection === 'asc', disabled: conversationOptions.sortBy === 'manual', onSelect: () => { void option({ sortDirection: 'asc' }); } },
@@ -446,11 +495,11 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
       { id: 'tabs-visible', label: t('Show server tabs'), checked: options.showTabs, onSelect: () => { void option({ showTabs: !options.showTabs }); } },
       ...(['full','compact','number'] as const).map(tabStyle => ({ id: tabStyle, label: ({ full: t('Name'), compact: t('Initial'), number: t('Count') })[tabStyle], checked: options.showTabs && options.tabStyle === tabStyle, onSelect: () => { void option({ tabStyle, showTabs: true }); } })),
     ] }] : []),
-    ...(options.grouping === 'manual' ? [{ id: 'organize', label: t('Organize conversations…'), separatorBefore: true, onSelect: () => { setSelected(''); setShowOptions(false); } }] : []),
+    ...(options.grouping === 'manual' ? [{ id: 'organize', label: t('Organize conversations…'), separatorBefore: true, onSelect: () => { setMoveSelection('choosing'); setShowOptions(false); } }] : []),
   ];
   const compact = view.layout.compact;
   const iconButton = { width: compact ? 40 : 28, height: compact ? 40 : 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center' } as const;
-  return <PinsContext.Provider value={pins}><FolderDragProvider groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchMenu(view)} view={view}><TouchScrollView onLayout={event => { setListHeight(event.nativeEvent.layout.height); setListWidth(event.nativeEvent.layout.width); }} style={{ flex: 1, minWidth: 0, width: '100%' }} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 12, gap: 1, minWidth: 0 }} keyboardShouldPersistTaps="handled">
+  return <PinsContext.Provider value={pins}><FolderDragProvider surface={c.surface1} groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchMenu(view)} view={view}><TouchScrollView onLayout={event => { setListHeight(event.nativeEvent.layout.height); setListWidth(event.nativeEvent.layout.width); }} style={{ flex: 1, minWidth: 0, width: '100%' }} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 12, gap: 1, minWidth: 0 }} keyboardShouldPersistTaps="handled">
     <FolderDropTarget hostId={targetHost!} root anyHost view={view}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 0, marginBottom: 6 }}>
       <View style={{ flex: 1, minWidth: 0, height: compact ? 40 : 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 9, borderRadius: 7, borderWidth: 1, borderColor: searchFocused ? c.accent : c.border, backgroundColor: c.surface0 }}>
         <Glyph name="search" size={13} color={c.foregroundMuted} />
@@ -462,11 +511,11 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
       <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('View options')} focusRef={optionsButton} accessibilityState={{ expanded: showOptions }} onPress={() => setShowOptions(v => !v)} style={iconButton}><Glyph name="filter" size={15} color={filtersActive ? c.accent : c.foregroundMuted} /></Pressable>
     </View></FolderDropTarget>
     {fullTextSearch && !!search.trim() && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Search full transcripts for “{0}”', search.trim())} onPress={() => { openPaseoPath(transcriptSearchPath(ownerHost, search.trim())); view.dismiss(); }} style={{ minHeight: compact ? 44 : 30, marginBottom: 4, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 6 }}><Glyph name="search" size={13} color={c.accent} /><Text selectable={false} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.accent, fontSize: compact ? 14 : 13 }}>{t('Search full transcripts for “{0}”', search.trim())}</Text></Pressable>}
-    {selected !== null && button('Done', () => setSelected(null))}
+    {moveSelection !== null && button('Done', () => setMoveSelection(null))}
     <DropdownMenu anchor={optionsAnchor} close={() => setShowOptions(false)} view={view} busy={savingPreferences || view.tabControls?.saving || preferences.status !== 'ready'} error={preferenceError} items={viewMenu} />
     {options.showTabs !== false && multiHost && <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Server tabs" contentContainerStyle={{ flexDirection: 'row', gap: 2, paddingHorizontal: 4 }} style={{ flexGrow: 0, minWidth: 0 }}>
       {hosts.length > 1 && options.grouping !== 'manual' && <Pressable theme={view.theme} accessibilityRole="tab" accessibilityLabel="All hosts" accessibilityState={{ selected: pickedHost === null }} onPress={() => setPickedHost(null)} style={{ minHeight: view.layout.compact ? 44 : 32, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: pickedHost === null ? c.surface1 : 'transparent' }}><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>All</Text></Pressable>}
-      {hosts.map(host => { const hostCount = hostCounts.get(host.serverId) ?? 0; return <Pressable theme={view.theme} key={host.serverId} accessibilityRole="tab" accessibilityLabel={`Select host ${host.label}`} accessibilityState={{ selected: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) }} accessibilityHint={`${hostCount} conversations`} onPress={() => { setPickedHost(host.serverId); setSelected(null); setEditing(false); setDraft(''); setPicker(null); setMenu(null); setRenaming(null); }} style={{ maxWidth: 220, minHeight: view.layout.compact ? 44 : 32, minWidth: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 5, backgroundColor: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) ? c.surface2 : 'transparent' }}><Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{options.tabStyle === 'number' ? hostCount : options.tabStyle === 'compact' ? host.label.slice(0, 1).toUpperCase() : host.label}{options.tabStyle !== 'number' && options.showCounts ? ` · ${hostCount}` : ''}{host.status === 'offline' || host.status === 'error' ? ' (offline)' : ''}</Text></Pressable>; })}
+      {hosts.map(host => { const hostCount = hostCounts.get(host.serverId) ?? 0; return <Pressable theme={view.theme} key={host.serverId} accessibilityRole="tab" accessibilityLabel={`Select host ${host.label}`} accessibilityState={{ selected: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) }} accessibilityHint={`${hostCount} conversations`} onPress={() => { setPickedHost(host.serverId); setMoveSelection(null); setEditing(false); setDraft(''); setPicker(null); setMenu(null); setRenaming(null); }} style={{ maxWidth: 220, minHeight: view.layout.compact ? 44 : 32, minWidth: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 5, backgroundColor: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) ? c.surface2 : 'transparent' }}><Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{options.tabStyle === 'number' ? hostCount : options.tabStyle === 'compact' ? host.label.slice(0, 1).toUpperCase() : host.label}{options.tabStyle !== 'number' && options.showCounts ? ` · ${hostCount}` : ''}{host.status === 'offline' || host.status === 'error' ? ' (offline)' : ''}</Text></Pressable>; })}
     </ScrollView>}
     <EntryReveal open={editing} height={view.layout.compact ? 52 : 40}>
       <View style={{ marginHorizontal: 8, marginTop: 2, marginBottom: 6, minWidth: 0 }}>
@@ -484,19 +533,20 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     {!search.trim() && <ActiveSection view={view} agentIndex={agentIndex} options={conversationOptions} dense={short} row={reference => <ConversationRow key={`active:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} selected={activeAgentKey === reference.key} ownerHost={ownerHost} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
     <SectionLabel view={view} dense={short} label={({ manual: t('Folders'), project: t('Projects'), server: t('Servers'), 'server-project': t('Servers') })[options.grouping]} />
     <Transition identity={`${options.grouping}:${targetHost}:${options.showTabs}`}>
-    {options.grouping !== 'manual' && <AutomaticTree getPickerTree={getPickerTree} addConversations={addConversations} revision={settings.revision} assignedConversations={assigned} conversationOptions={conversationOptions} agentIndex={agentIndex} projects={projects} projectsByKey={projectsByKey} unfiledOrder={unfiledOrderForHost} folderAction={folderAction} createFolder={createHostFolder} foldersForHost={foldersForHost} mode={options.grouping} hosts={visibleHosts} view={view} row={conversationRow} />}
+    {options.grouping !== 'manual' && <AutomaticTree getPickerTree={getPickerTree} addConversations={addConversations} revision={settings.revision} assignedConversations={assigned} conversationOptions={{...conversationOptions,branchOrders}} agentIndex={agentIndex} projects={projects} projectsByKey={projectsByKey} unfiledOrder={unfiledOrderForHost} folderAction={folderAction} createFolder={createHostFolder} foldersForHost={foldersForHost} mode={options.grouping} hosts={visibleHosts} view={view} row={conversationRow} />}
     {options.grouping === 'manual' && [...state.groups.filter(g => !g.parentId).flatMap(g => [g, ...(!g.projectKey && isExpanded(g.id) ? state.groups.filter(child => child.parentId === g.id) : [])]), { id: 'ungrouped', name: t('Unfiled'), agentIds: visible.filter(a => !assigned.has(`${a.hostId}:${a.id}`)).map(a => a.id) }].map(group => {
-      if ('projectKey' in group && group.projectKey) return <ProjectFolder key={group.id} group={group} groups={state.groups} hostId={targetHost!} view={view} row={conversationRow} folderAction={folderAction} getPickerTree={getPickerTree} addConversations={addConversations} revision={settings.revision} options={conversationOptions} agentIndex={agentIndex} projects={projects} projectsByKey={projectsByKey} chooseDestination={selected ? destination => { const source = memberRef(targetHost!, selected); void dropConversation({hostId:source.hostId,agentId:source.agentId}, destination).then(ok => { if(ok) setSelected(null); }); } : undefined} foldersForHost={foldersForHost} />;
+      if ('projectKey' in group && group.projectKey) return <ProjectFolder key={group.id} group={group} groups={state.groups} hostId={targetHost!} view={view} row={conversationRow} folderAction={folderAction} getPickerTree={getPickerTree} addConversations={addConversations} revision={settings.revision} options={conversationOptions} agentIndex={agentIndex} projects={projects} projectsByKey={projectsByKey} chooseDestination={selected ? moveSelected : undefined} foldersForHost={foldersForHost} />;
       const displayGroup = displayedState.groups.find(candidate => candidate.id === group.id) ?? group;
       const sourceIds = group.id === 'ungrouped' ? [...new Set([...state.ungroupedOrder, ...group.agentIds])] : group.agentIds;
       const memberAgents = filteredAgents.filter(agent => containsMember(group.agentIds, targetHost!, agent.hostId, agent.id));
-      const rows = conversationOptions.sortBy === 'manual' ? sourceIds.flatMap(id => { const member = memberRef(targetHost!, id); return memberAgents.filter(agent => agent.id === member.agentId && agent.hostId === member.hostId); }) : memberAgents;
+      const baseRows = conversationOptions.sortBy === 'manual' ? sourceIds.flatMap(id => { const member = memberRef(targetHost!, id); return memberAgents.filter(agent => agent.id === member.agentId && agent.hostId === member.hostId); }) : memberAgents;
+      const { rows, list } = conversationList(baseRows, conversationOptions, targetHost!, group.id === 'ungrouped' ? null : group.id);
       const open = isExpanded(group.id);
       const members = [...displayGroup.agentIds, ...displayedState.groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
       const folderStatus = aggregateStates(queryFolderStates(agentIndex, { hostId: targetHost!, memberIds: members, members: tabMembers }));
-      return <FolderArrival key={group.id} fresh={group.id === freshFolderId}><View style={{ minWidth: 0, marginLeft: 'parentId' in group && group.parentId ? 12 : 0 }}>
-        <FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} view={view} activate={() => expand(group.id)}><DragFolderRow disabled={group.id === 'ungrouped'} source={{hostId:targetHost!,groupId:group.id}}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }} view={view} activate={() => expand(group.id)}><View style={{ ...feedback, flexDirection: 'row', alignItems: 'center', borderRadius: 6 }}>
-        <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Folder ${group.name}`} accessibilityState={{ expanded: open }} onPress={() => { if (selected) void dropConversation((() => {const source=memberRef(targetHost!,selected);return {hostId:source.hostId,agentId:source.agentId};})(),{hostId:targetHost!,groupId:group.id === 'ungrouped' ? null : group.id}).then(ok => { if (ok) setSelected(null); }); else toggle(group.id); }} style={({ pressed }) => ({ minHeight: view.layout.compact ? 44 : 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 8, flex: 1, minWidth: 0, backgroundColor: pressed ? c.surface2 : 'transparent', borderWidth: 1, borderColor: 'transparent' })}>
+      return <FolderArrival key={group.id} fresh={group.id === freshFolderId}><View ref={markMotionBranch} style={{ minWidth: 0, marginLeft: 'parentId' in group && group.parentId ? 12 : 0 }}>
+        <FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} view={view} activate={() => expand(group.id)}><DragFolderRow disabled={group.id === 'ungrouped'} source={{hostId:targetHost!,groupId:group.id}}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id, list }} view={view} activate={() => expand(group.id)}><View style={{ ...feedback, flexDirection: 'row', alignItems: 'center', borderRadius: 6 }}>
+        <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Folder ${group.name}`} accessibilityState={{ expanded: open }} onPress={() => { if (selected) moveSelected({ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }); else toggle(group.id); }} style={({ pressed }) => ({ minHeight: view.layout.compact ? 44 : 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 8, flex: 1, minWidth: 0, backgroundColor: pressed ? c.surface2 : 'transparent', borderWidth: 1, borderColor: 'transparent' })}>
           <Disclosure open={open} color={c.foregroundMuted} /><BranchIcon loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} open={open} icon="folder" theme={view.theme} /><Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: '600', flex: 1 }}>{group.name}</Text><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{rows.length}</Text>
         </Pressable>
         {group.id !== 'ungrouped' && <><ConversationViewContext.Provider value={{options:conversationOptions,getPickerTree,foldersForHost,unfiledOrder:()=>[],addConversations,revision:settings.revision}}><FolderAdd hostId={targetHost!} group={group} view={view} /></ConversationViewContext.Provider>{button('⋮', () => { setMenu(menu === group.id ? null : group.id); setPicker(null); })}</>}
@@ -512,7 +562,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
           {allAgents.filter(a => !containsMember(group.agentIds,targetHost!,a.hostId,a.id)).map(reference => <AddConversation key={reference.key} reference={reference} view={view} add={() => { void dropConversation({hostId:reference.hostId,agentId:reference.id},{hostId:targetHost!,groupId:group.id}).then(ok => { if (ok) { setPicker(null); expand(group.id); } }); }} />)}
           {button('Close', () => setPicker(null))}
         </View></Reveal>
-        <Reveal open={open}><FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} insideOnly view={view}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }} view={view}><View style={{ minHeight: view.layout.compact ? 36 : 28 }}>{rows.map(reference => conversationRow(reference, group.id === 'ungrouped' ? null : group.id, targetHost!))}{!rows.length && <Text style={{ color: c.foregroundMuted, fontSize: 10, paddingHorizontal: 12, paddingVertical: 4 }}>{search || conversationOptions.filter !== 'all' ? t('No matching conversations') : t('Drop conversations here')}</Text>}</View></ConversationDropTarget></FolderDropTarget></Reveal>
+        <Reveal open={open}><FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} insideOnly view={view}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id, list }} view={view}><View style={{ minHeight: view.layout.compact ? 36 : 28 }}>{rows.map(reference => conversationRow(reference, group.id === 'ungrouped' ? null : group.id, targetHost!, undefined, list))}{!rows.length && <Text style={{ color: c.foregroundMuted, fontSize: 10, paddingHorizontal: 12, paddingVertical: 4 }}>{search || conversationOptions.filter !== 'all' ? t('No matching conversations') : t('Drop conversations here')}</Text>}</View></ConversationDropTarget></FolderDropTarget></Reveal>
       </View></FolderArrival>;
     })}
     </Transition>

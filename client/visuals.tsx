@@ -87,10 +87,14 @@ export function useMotion(target: number) {
   }, [value, target]);
   return value;
 }
-// Animate only the clip height. Contents keep their size and opacity throughout.
+// Web rows must be free to cross folder boundaries during a move. Native keeps its height reveal.
 export function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
   const [height, setHeight] = useState(0);
   const progress = useMotion(open ? 1 : 0);
+  if (Platform.OS === 'web') {
+    return <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
+      style={{ minWidth: 0, display: open ? 'flex' : 'none', opacity: progress }}>{children}</Animated.View>;
+  }
   return <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} style={{ minWidth: 0, overflow: 'hidden', height: height ? progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) : open ? undefined : 0 }}>
     <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ minWidth: 0, flexShrink: 0 }}>{children}</View>
   </Animated.View>;
@@ -204,5 +208,5 @@ export function FolderArrival({ fresh, children }: { fresh: boolean; children: R
   const [entered, setEntered] = useState(!fresh);
   useEffect(() => { setEntered(true); }, []);
   const progress = useMotion(entered ? 1 : 0);
-  return <Animated.View style={{ minWidth: 0, opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>{children}</Animated.View>;
+  return <Animated.View style={{ minWidth: 0, opacity: progress }}>{children}</Animated.View>;
 }

@@ -4,7 +4,9 @@ export const organization = defineSettings({
   id: 'organization', scope: 'host', version: 1,
   schema: z.object({
     mode: z.enum(['folders', 'dividers']).default('folders'),
-    groups: z.array(z.object({ id: z.string(), parentId: z.string().optional(), topLevel: z.boolean().optional(), projectKey: z.string().optional(), name: z.string().trim().min(1).max(60), agentIds: z.array(z.string()) })).default([]),
+    branchOrder: z.array(z.string()).optional(),
+    rowOrders: z.record(z.string(), z.array(z.string())).optional(),
+    groups: z.array(z.object({ id: z.string(), nativePosition: z.boolean().optional(), parentId: z.string().optional(), topLevel: z.boolean().optional(), projectKey: z.string().optional(), name: z.string().trim().min(1).max(60), agentIds: z.array(z.string()) })).default([]),
     ungroupedOrder: z.array(z.string()).default([]),
     assignments: z.array(z.object({ hostId: z.string(), agentId: z.string(), folderHostId: z.string(), groupId: z.string().nullable(), beforeId: z.string().optional(), beforeHostId: z.string().optional() })).optional(),
   }),

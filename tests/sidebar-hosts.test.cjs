@@ -207,7 +207,8 @@ test('dragging one project in the project view saves every project at its on-scr
   const move = h.nodes().find(n => n.type === 'FolderDragProvider').props.move;
   const project = key => ({ id: 'project:' + key, projectKey: key, name: key, agentIds: [] });
   assert.equal(await move({ hostId: 'local', groupId: 'project:p-second', project: project('p-second') }, { hostId: 'local', parentId: null, topLevel: false, siblingId: 'project:p-local', position: 'before', project: project('p-local') }), true);
-  assert.deepEqual(h.owner.values.groups.map(g => g.projectKey ?? g.id), ['p-second', 'p-local', 'local-folder']);
+  assert.deepEqual(h.owner.values.branchOrder, ['project:p-second','project:p-local','local-folder']);
+  assert.deepEqual(h.owner.values.groups.map(g=>g.id),['local-folder']);
   assert.ok(h.owner.values.groups.every(g => !g.parentId));
  } finally { extraWorkspaces = []; }
 });
@@ -218,8 +219,9 @@ test('dropping a conversation into a project keeps that project at its on-screen
   const h = harness(); await new Promise(r => setImmediate(r)); h.prefs.values.grouping = 'project'; h.render();
   const move = h.nodes().find(n => n.type === 'ConversationDragProvider').props.move;
   assert.equal(await move({ hostId: 'local', agentId: 'another' }, { hostId: 'local', groupId: null, projectKey: 'p-local', projectTitle: 'Local project' }), true);
-  assert.deepEqual(h.owner.values.groups.map(g => g.projectKey ?? g.id), ['p-local', 'p-second', 'local-folder']);
-  assert.equal(h.owner.values.assignments.at(-1).groupId, h.owner.values.groups[0].id);
+  assert.deepEqual(h.owner.values.groups.map(g => g.projectKey ?? g.id), ['local-folder', 'p-local']);
+  assert.equal(h.owner.values.groups[1].nativePosition, true);
+  assert.equal(h.owner.values.assignments.at(-1).groupId, h.owner.values.groups[1].id);
  } finally { extraWorkspaces = []; }
 });
 test('tablets in the app default to one-line titles like phones, and two lines in a narrow docked sidebar', async () => {
@@ -238,4 +240,120 @@ test('a short sidebar switches default titles to one line; an explicit choice st
  assert.equal(titles(), 'Single line');
  h.nodes().find(n => n.type === 'ScrollView' && n.props.onLayout).props.onLayout({ nativeEvent: { layout: { height: 800 } } }); h.render();
  assert.equal(titles(), 'Two lines');
+});
+
+test('dragging one row preserves the sort preference and every other sibling through subsequent drops', async () => {
+  const h = harness(['c', 'a', 'b', 'd'].map((id, index) => ({
+    ...localChat(), id, title:id, lastActivityAt:new Date(Date.UTC(2026,10,10,12-index)).toISOString(),
+  })));
+  await new Promise(resolve => setImmediate(resolve));
+  Object.assign(h.prefs.values, { sortBy:'activity', sortDirection:'desc' });
+  let preferenceWrites = 0;
+  h.prefs.save = async () => { preferenceWrites++; return false; };
+  h.render();
+  const rows = () => h.nodes().filter(n => n.type === 'ConversationDropTarget' && n.props.destination.beforeId).map(n => n.props.destination);
+  const move = async (agentId, targetId, after = false) => {
+    const target = rows().find(d => d.beforeId === targetId);
+    assert.ok(target?.list);
+    const saved = await h.nodes().find(n => n.type === 'ConversationDragProvider').props.move({hostId:'local',agentId}, {...target,after});
+    h.render(); return saved;
+  };
+  assert.deepEqual(rows().map(d => d.beforeId), ['c','a','b','d']);
+  assert.equal(await move('c','b',true),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['a','b','c','d']);
+  assert.equal(await move('b','d',true),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['a','c','d','b']);
+  assert.equal(await move('d','a'),true);
+  assert.deepEqual(rows().map(d => d.beforeId), ['d','a','c','b']);
+  assert.equal(preferenceWrites,0);
+  assert.equal(h.prefs.values.sortBy,'activity');
+  assert.equal(h.owner.values.assignments,undefined);
+  h.owner.save = async () => false;
+  assert.equal(await move('b','d'),false);
+  assert.deepEqual(rows().map(d => d.beforeId), ['d','a','c','b']);
+  assert.ok(h.nodes().some(n=>n.props.accessibilityRole==='alert'));
+});
+
+
+test('creating a host folder never materializes derived assignment members into saved organization',async()=>{
+ const h=harness();await new Promise(r=>setImmediate(r));h.prefs.values.grouping='server-project';
+ h.owner.values.assignments=[{hostId:'remote',agentId:'chat',folderHostId:'local',groupId:'local-folder'}];h.render();
+ assert.equal(await h.nodes().find(n=>n.type==='AutomaticTree').props.createFolder('local','New folder'),true);h.render();
+ assert.deepEqual(h.owner.values.groups.find(group=>group.id==='local-folder').agentIds,[]);
+ assert.equal(h.owner.values.assignments.length,1);
+});
+test('editing folder metadata preserves the original membership behind a move', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  const original = h.owner.values.groups[0];
+  original.agentIds = ['chat'];
+  h.owner.values.groups.push({ id: 'other', name: 'Other', agentIds: [] });
+  h.owner.values.assignments = [{ hostId: 'local', agentId: 'chat', folderHostId: 'local', groupId: 'other' }];
+  h.render();
+  h.press('⋮'); h.press('Rename');
+  h.find('Folder name').props.onChangeText('Renamed'); h.render(); h.press('Save');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.owner.values.groups.map(group => group.agentIds), [['chat'], []]);
+  assert.equal(h.owner.values.groups[0].name, 'Renamed');
+  h.prefs.values.grouping = 'server-project'; h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  assert.deepEqual(tree().foldersForHost('local')[1].agentIds, ['chat']);
+  await tree().folderAction('local', h.owner.values.groups[1], 'delete'); h.render();
+  assert.deepEqual(tree().foldersForHost('local')[0].agentIds, ['chat']);
+});
+
+test('remote folder actions keep All hosts selected and edit only the remote document', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  h.prefs.values.grouping = 'server-project';
+  h.extra.values.hosts.remote = { mode: 'folders', groups: [{ id: 'local-folder', name: 'Other', agentIds: [] }], ungroupedOrder: [] };
+  h.extra.revision = 'remote-1';
+  h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  const remote = () => h.extra.values.hosts.remote.groups;
+  for (const action of ['rename', 'child', 'delete']) {
+    await tree().folderAction('remote', remote()[0], action); h.render();
+    assert.deepEqual(tree().hosts.map(host => host.serverId), ['local', 'remote']);
+    if (action === 'delete') break;
+    h.find('Folder name').props.onChangeText(action); h.render();
+    h.press(action === 'rename' ? 'Save' : 'Create');
+    await new Promise(resolve => setImmediate(resolve)); h.render();
+    assert.equal(remote().at(-1).name, action);
+    if (action === 'child') assert.equal(remote()[1].parentId, 'local-folder');
+  }
+  assert.deepEqual(remote().map(group => group.name), ['child']);
+  assert.deepEqual(h.owner.values.groups.map(group => group.name), ['原有分组']);
+});
+
+test('local changes do not discard assignments while remote settings are loading', async () => {
+  const h = harness();
+  await new Promise(resolve => setImmediate(resolve));
+  const pending = { hostId: 'local', agentId: 'kept', folderHostId: 'remote', groupId: 'there' };
+  h.owner.values.assignments = [pending];
+  h.extra.status = 'loading';
+  h.prefs.values.grouping = 'server-project'; h.render();
+  const target = { hostId: 'local', groupId: 'local-folder' };
+  const move = h.nodes().find(node => node.type === 'ConversationDragProvider').props.move;
+  assert.equal(await move({ hostId: 'local', agentId: 'a' }, target), true); h.render();
+  const tree = () => h.nodes().find(node => node.type === 'AutomaticTree').props;
+  assert.equal(await tree().addConversations([{ hostId: 'local', id: 'b' }], target, '1'), true); h.render();
+  assert.deepEqual(h.owner.values.assignments.map(item => item.agentId), ['kept', 'a', 'b']);
+  await tree().folderAction('local', h.owner.values.groups[0], 'delete');
+  assert.deepEqual(h.owner.values.assignments, [pending]);
+});
+
+test('switching hosts during a manual move keeps the selected chat even when IDs match', async () => {
+  const h = harness([localChat(), { ...localChat(), hostId: 'remote', workspace: { key: 'w-remote' } }]);
+  await new Promise(resolve => setImmediate(resolve));
+  h.extra.values.hosts.remote = { mode: 'folders', groups: [{ id: 'r', name: 'Remote', agentIds: [] }], ungroupedOrder: [] };
+  h.render();
+  const items = () => h.nodes().find(node => node.type === 'DropdownMenu').props.items;
+  items().find(item => item.id === 'organize').onSelect(); h.render();
+  const row = h.nodes().find(node => node.type?.name === 'ConversationRow');
+  assert.equal(row.props.reference.hostId, 'local');
+  row.props.select('chat'); h.render();
+  items().find(item => item.id === 'hosts').items.find(item => item.id === 'remote').onSelect(); h.render();
+  h.press('Folder Remote');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.owner.values.assignments, [{ hostId: 'local', agentId: 'chat', folderHostId: 'remote', groupId: 'r' }]);
 });

@@ -1,13 +1,13 @@
 import { FolderAdd } from './folder-add';
 import { isSidebarDragging, touchMenu } from './web';
-import { DragFolderRow, FolderDropTarget } from './folder-drag';
+import { DragFolderRow, markMotionBranch, FolderDropTarget } from './folder-drag';
 import { useTouchDrag } from './touch-drag';
 import { useSteadyList } from './steady';
 import { timeBucket, type TimeBucket } from '../shared/activity';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
 import { ConversationDropTarget, type ConversationDestination } from './drag-and-drop';
 import { ConversationViewContext, useConversationView } from './conversation-view';
-import { conversationOrder, matchesConversation, defaultConversationOptions, queryProjectBranch, queryTabWorkspaceKeys, queryServerChats, queryHostStates, queryFolderAgents, queryFolderStates, queryExplicitProjectMembers, type AgentIndex, type ConversationOptions, type ProjectGroupEntry } from '../shared/conversations';
+import { conversationList, projectOrder, restoreSlots, type RowList, conversationOrder, matchesConversation, defaultConversationOptions, queryProjectBranch, queryTabWorkspaceKeys, queryServerChats, queryHostStates, queryFolderAgents, queryFolderStates, queryExplicitProjectMembers, type AgentIndex, type ConversationOptions, type ProjectGroupEntry } from '../shared/conversations';
 import { ContextMenu, type MenuAction, type MenuPoint } from './context-menu';
 import { memberRef, memberId, type Group } from '../shared/model';
 import { pickIconImage } from './image-picker';
@@ -21,6 +21,11 @@ import type { ReactNode } from 'react';
 import { t } from './i18n';
 import { useBranchOpen, useViewState } from './view-state';
 import { projectTile } from '../shared/identity';
+type RenderRow = (ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}, list?: RowList) => ReactNode;
+function renderRows(base: readonly AgentRef[], options: ConversationOptions, row: RenderRow, groupId: string | null, hostId?: string, project?: {key:string;title:string}) {
+  const { rows, list } = conversationList(base, options, hostId ?? '', groupId, project?.key);
+  return rows.map(agent => row(agent, groupId, hostId ?? agent.hostId, project, list));
+}
 type FolderAction = (hostId: string, group: Group, action: 'rename' | 'child' | 'delete') => void;
 function useMemoRef<T>(compute: () => T, deps: readonly unknown[]): T {
   if (typeof useRef !== 'function') return compute();
@@ -64,9 +69,9 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
       <Disclosure open={open} color={c.foregroundMuted} /><BranchIcon loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} state={state} hasUpdates={hasUpdates} open={open} icon={icon} image={image} color={color} tile={tile} theme={view.theme} />
       <Text selectable={false} numberOfLines={1} style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: '600', flex: 1, minWidth: 0 }}>{title}</Text>
     </Pressable></ActionRow>;
-  const branchRow = folderGroup && destination ? <FolderDropTarget hostId={destination.hostId} group={folderGroup} view={view} activate={() => setOpen(true)}><DragFolderRow source={folderSource!}>{actionRow}</DragFolderRow></FolderDropTarget> : icon === 'server' && destination ? <FolderDropTarget hostId={destination.hostId} root topLevel={false} view={view} activate={() => setOpen(true)}>{actionRow}</FolderDropTarget> : actionRow;
+  const branchRow = folderGroup && destination ? <FolderDropTarget hostId={destination.hostId} group={folderGroup} view={view} activate={() => setOpen(true)}><DragFolderRow source={folderSource!}>{actionRow}</DragFolderRow></FolderDropTarget> : icon === 'server' && destination ? <FolderDropTarget hostId={destination.hostId} root topLevel={false} view={view} activate={() => setOpen(true)}><DragFolderRow disabled source={{hostId: destination.hostId, groupId: 'server:' + destination.hostId}}>{actionRow}</DragFolderRow></FolderDropTarget> : actionRow;
   const contents = <View style={{ marginLeft: 12, minWidth: 0 }}>{children}</View>;
-  const branch = <View style={{ minWidth: 0, maxWidth: '100%', marginBottom: 4 }}>
+  const branch = <View ref={markMotionBranch} style={{ minWidth: 0, maxWidth: '100%', marginBottom: 4 }}>
     {destination && destination.groupId === null && !destination.projectKey ? <ConversationDropTarget destination={destination} view={view} activate={() => setOpen(true)}>{branchRow}</ConversationDropTarget> : branchRow}
     <ContextMenu anchor={menuPoint} close={() => setMenuPoint(null)} view={view} actions={[...menuActions, ...(onEdit ? [{ id: 'appearance', label: t('Name, icon & color…'), onSelect: onEdit }] : []), { id: 'toggle', label: open ? t('Collapse') : t('Expand'), onSelect: () => setOpen(!open) }]} />
     {editor}
@@ -74,7 +79,7 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
   </View>;
   return destination && (destination.groupId !== null || destination.projectKey) ? <ConversationDropTarget destination={destination} view={view} activate={() => setOpen(true)}>{branch}</ConversationDropTarget> : branch;
 }
-function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded = new Set<string>() }: { children?: ReactNode; excluded?: Set<string>; reference: WorkspaceRef; workspaceKeys: Set<string>; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded = new Set<string>() }: { children?: ReactNode; excluded?: Set<string>; reference: WorkspaceRef; workspaceKeys: Set<string>; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, unfiledOrder, foldersForHost, agentIndex } = useConversationView();
   const workspace = useWorkspace(reference);
   const settings = useSettings(projectAppearance);
@@ -90,7 +95,9 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   const pending = useRef(false);
   const editorRevision = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const projectFolder = foldersForHost(reference.hostId).find(group => group.projectKey === workspace?.project.key);
+  const key = workspace?.project?.key;
+  const projectFolder = key ? foldersForHost(reference.hostId).find(group => group.projectKey === key) : undefined;
+  const nativeKeys = useMemoRef(() => projectFolder ? new Set<string>() : workspaceKeys, [projectFolder, workspaceKeys]);
   const projectAgentIds = projectFolder?.agentIds;
   const orderIds = projectAgentIds ?? unfiledOrder(reference.hostId);
   let agents: readonly AgentRef[];
@@ -98,8 +105,8 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   let projectStatus: { state: string; hasUpdates: boolean };
   if (agentIndex) {
     const branchData = useMemoRef(
-      () => queryProjectBranch(agentIndex, { hostId: reference.hostId, workspaceKeys, excluded, projectAgentIds, options, orderIds }),
-      [agentIndex, reference.hostId, workspaceKeys, excluded, projectAgentIds, options, orderIds],
+      () => queryProjectBranch(agentIndex, { hostId: reference.hostId, workspaceKeys: nativeKeys, excluded, projectAgentIds, options, orderIds }),
+      [agentIndex, reference.hostId, nativeKeys, excluded, projectAgentIds, options, orderIds],
     );
     agents = useSteadyList(branchData.agents as readonly AgentRef[]);
     bucketOf = branchData.bucketOf;
@@ -111,31 +118,30 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
       return [...new Set([reference.hostId, ...memberHosts])];
     }, [reference.hostId, projectAgentIds]);
     const agentsQuery = useMemoRef(() => {
-      const inProject = (a: { hostId: string; id: string; workspace: { key: string } }) => (workspaceKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectMemberKeys?.has(`${a.hostId}:${a.id}`);
+      const inProject = (a: { hostId: string; id: string; workspace: { key: string } }) => (nativeKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectMemberKeys?.has(`${a.hostId}:${a.id}`);
       return { hosts: queryHosts, where: (a: any) => inProject(a) && matchesConversation(a, options), orderBy: conversationOrder(options, orderIds, reference.hostId) };
-    }, [queryHosts, workspaceKeys, excluded, projectMemberKeys, options, orderIds, reference.hostId]);
+    }, [queryHosts, nativeKeys, excluded, projectMemberKeys, options, orderIds, reference.hostId]);
     agents = useSteadyList(useAgents(agentsQuery));
     // Time sections follow the sort field, so each section is one contiguous run of rows.
     const timeField = options.sortBy === 'activity' ? 'lastActivityAt' : options.sortBy === 'created' ? 'createdAt' : null;
     const timeGroupsQuery = useMemoRef(() => {
       if (!timeField) return { hosts: queryHosts, where: () => false, groupBy: () => 'older' as TimeBucket };
-      const inProject = (a: { hostId: string; id: string; workspace: { key: string } }) => (workspaceKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectMemberKeys?.has(`${a.hostId}:${a.id}`);
+      const inProject = (a: { hostId: string; id: string; workspace: { key: string } }) => (nativeKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectMemberKeys?.has(`${a.hostId}:${a.id}`);
       return { hosts: queryHosts, where: (a: any) => inProject(a) && matchesConversation(a, options), groupBy: (a: any) => timeBucket(a[timeField]) };
-    }, [timeField, queryHosts, workspaceKeys, excluded, projectMemberKeys, options]);
+    }, [timeField, queryHosts, nativeKeys, excluded, projectMemberKeys, options]);
     const timeGroups = useAgents(timeGroupsQuery);
     bucketOf = useMemoRef(() => new Map(timeGroups.flatMap(group => group.items.map(item => [item.key, group.key as TimeBucket] as const))), [timeGroups]);
     const agentStatesQuery = useMemoRef(() => {
       const allowedMembers = memberLookup(options.members);
       return {
         hosts: queryHosts,
-        where: (agent: any) => (!allowedMembers || allowedMembers.has(`${agent.hostId}:${agent.id}`)) && ((workspaceKeys.has(agent.workspace.key) && !excluded.has(`${agent.hostId}:${agent.id}`)) || !!projectMemberKeys?.has(`${agent.hostId}:${agent.id}`)) && !quietSubtask(agent),
+        where: (agent: any) => (!allowedMembers || allowedMembers.has(`${agent.hostId}:${agent.id}`)) && ((nativeKeys.has(agent.workspace.key) && !excluded.has(`${agent.hostId}:${agent.id}`)) || !!projectMemberKeys?.has(`${agent.hostId}:${agent.id}`)) && !quietSubtask(agent),
         groupBy: (agent: any) => conversationState(agent),
       };
-    }, [queryHosts, options.members, workspaceKeys, excluded, projectMemberKeys]);
+    }, [queryHosts, options.members, nativeKeys, excluded, projectMemberKeys]);
     const agentStates = useAgents(agentStatesQuery);
     projectStatus = useMemoRef(() => aggregateStates(agentStates.map(group => group.key)), [agentStates]);
   }
-  const key = workspace?.project.key;
   const appearance = settings.status === 'ready' && key ? settings.values.projects[key] : undefined;
   const title = appearance?.name || workspace?.projectDisplayName || 'Project';
   const c = view.theme.colors;
@@ -154,19 +160,20 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   }
   const edit = () => { editorRevision.current = settings.status === 'ready' ? settings.revision : undefined; setName(appearance?.name || ''); setIcon(appearance?.icon || 'project'); setColor(appearance?.color || ''); setImage(appearance?.image); setError(null); setIconPicker(false); setIconSearch(''); setEditing(true); };
   // Paseo starts a conversation by creating a workspace in the project (local or worktree).
-  const newConversation = () => { if (workspace) view.navigation.openProject(workspace.project); };
+  const newConversation = () => { if (workspace?.project) view.navigation.openProject(workspace.project); };
   const actionSize = { width: view.layout.compact ? 40 : 28, height: view.layout.compact ? 40 : 28, borderRadius: 6, flexShrink: 0, alignItems: 'center', justifyContent: 'center' } as const;
   const stateKey = `project:${key ?? reference.key}`;
   const viewState = useViewState();
   const showAll = viewState?.showAll(stateKey) ?? false;
-  const tile = workspace && !appearance?.image && (!appearance?.icon || appearance.icon === 'project') ? { ...projectTile(reference.hostId, workspace.projectRootPath, title), ...(appearance?.color ? { color: appearance.color } : {}) } : undefined;
+  const tile = workspace?.projectRootPath && !appearance?.image && (!appearance?.icon || appearance.icon === 'project') ? { ...projectTile(reference.hostId, workspace.projectRootPath, title), ...(appearance?.color ? { color: appearance.color } : {}) } : undefined;
   // Long projects show their latest conversations first, like Codex; the open one always stays visible.
   const limit = 10;
   const searching = !!options.search?.trim() || options.filter !== 'all';
-  const shown = showAll || searching ? agents : agents.filter((agent, index) => index < limit || agent.key === view.active.agent?.key);
+  const { rows, list } = conversationList(agents, options, reference.hostId, projectFolder?.id ?? null, key);
+  const shown = showAll || searching ? rows : rows.filter((agent, index) => index < limit || agent.key === view.active.agent?.key);
   if (searching && !agents.length && (!children || (Array.isArray(children) && !children.length))) return null;
   return <View style={{ minWidth: 0 }}>
-    <Branch stateKey={stateKey} tile={tile} count={agents.length} menuActions={workspace ? [{ id: 'new', label: t('New conversation'), onSelect: newConversation }] : []} folderGroup={key ? projectFolder ?? { id: `project:${key}`, projectKey: key, name: title.slice(0, 60), agentIds: [] } : undefined} destination={key ? { hostId: reference.hostId, groupId: projectFolder?.id ?? null, projectKey: key, projectTitle: title } : undefined} title={title} hoverAction actionOpen={editing} state={projectStatus.state} hasUpdates={projectStatus.hasUpdates} icon={appearance?.icon || 'project'} color={appearance?.color} image={appearance?.image} onEdit={settings.status === 'ready' ? edit : undefined} view={view} action={<Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`${t('New conversation')} · ${title}`} disabled={!workspace} onPress={newConversation} style={actionSize}><Glyph name="plus" size={15} color={c.foregroundMuted} /></Pressable>} editor={editing ? <Modal transparent visible animationType="fade" onRequestClose={() => { if (!saving) setEditing(false); }}>
+    <Branch stateKey={stateKey} tile={tile} count={agents.length} menuActions={workspace?.project ? [{ id: 'new', label: t('New conversation'), onSelect: newConversation }] : []} folderGroup={key ? projectFolder ?? { id: `project:${key}`, projectKey: key, name: title.slice(0, 60), agentIds: [] } : undefined} destination={key ? { hostId: reference.hostId, groupId: projectFolder?.id ?? null, projectKey: key, projectTitle: title, list } : undefined} title={title} hoverAction actionOpen={editing} state={projectStatus.state} hasUpdates={projectStatus.hasUpdates} icon={appearance?.icon || 'project'} color={appearance?.color} image={appearance?.image} onEdit={settings.status === 'ready' ? edit : undefined} view={view} action={<Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`${t('New conversation')} · ${title}`} disabled={!workspace?.project} onPress={newConversation} style={actionSize}><Glyph name="plus" size={15} color={c.foregroundMuted} /></Pressable>} editor={editing ? <Modal transparent visible animationType="fade" onRequestClose={() => { if (!saving) setEditing(false); }}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.35)' }} {...{ onKeyDown: (event: { key: string; stopPropagation(): void }) => { if (event.key === 'Escape' && !saving) { event.stopPropagation(); setEditing(false); } } }}>
       <NativePressable accessibilityLabel="Dismiss project appearance" disabled={saving} onPress={()=>setEditing(false)} style={{position:'absolute',top:0,bottom:0,left:0,right:0}} />
       <View role="dialog" accessibilityLabel="Project appearance" accessibilityViewIsModal style={{ width: '100%', maxWidth: 420, maxHeight: '90%', borderRadius: 10, backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, padding: 16 }}>
@@ -200,7 +207,7 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
             <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel="Close project settings" disabled={saving} onPress={()=>setEditing(false)} style={{minHeight:36,paddingHorizontal:12,justifyContent:'center'}}><Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Cancel')}</Text></Pressable><Pressable theme={view.theme} accessibilityRole="button" disabled={saving} onPress={() => { void save(); }} style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 4, backgroundColor: c.surface2, justifyContent: 'center' }}><Text style={{ color: c.foreground, fontSize: 12 }}>{saving ? t('Saving…') : t('Save')}</Text></Pressable></View>
           </View>
         </View>}
-      </ScrollView></View></View></Modal> : undefined}>{agents.length ? withTimeLabels(shown, bucketOf, !searching, view, agent => row(agent, projectFolder?.id ?? null, reference.hostId, key ? {key,title} : undefined)) : <Text style={{ color: c.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}
+      </ScrollView></View></View></Modal> : undefined}>{agents.length ? withTimeLabels(shown, bucketOf, !searching && !options.rowOrders?.[list.key], view, agent => row(agent, projectFolder?.id ?? null, reference.hostId, key ? {key,title} : undefined, list)) : <Text style={{ color: c.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}
       {!searching && (showAll ? agents.length > limit : agents.length > shown.length) && <Pressable theme={view.theme} accessibilityRole="button" onPress={() => viewState?.setShowAll(stateKey, !showAll)} style={{ minHeight: view.layout.compact ? 40 : 30, paddingLeft: 32, justifyContent: 'center' }}><Text selectable={false} style={{ color: c.foregroundMuted, fontSize: 13 }}>{showAll ? t('Show less') : t('Show {0} more', agents.length - shown.length)}</Text></Pressable>}{children}</Branch>
     {settings.status === 'error' && <Text style={{ color: c.statusDanger }}>{settings.error}</Text>}
   </View>;
@@ -217,12 +224,13 @@ function withTimeLabels(rows: readonly AgentRef[], bucketOf: ReadonlyMap<string,
     return [...heading, row(agent)];
   });
 }
-function Projects({ hosts, view, row, excluded = new Set<string>() }: { excluded?: Set<string>; hosts: string[]; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function Projects({ hosts, view, row, folderAction, projectOnly, excluded = new Set<string>() }: { folderAction?: FolderAction; projectOnly?: boolean; excluded?: Set<string>; hosts: string[]; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, foldersForHost, agentIndex, projects: allProjects } = useConversationView();
   const hostsKey = hosts.join('\0');
   const stableHosts = useMemoRef(() => hosts, [hostsKey]);
   const allowedWorkspaceKeys = useMemoRef(() => options.workspaceKeys ? new Set(options.workspaceKeys) : null, [options.workspaceKeys]);
   let projects: readonly ProjectGroupEntry[];
+  let unfiled: readonly AgentRef[];
   if (agentIndex && allProjects) {
     const tabWorkspaceKeys = useMemoRef(() => queryTabWorkspaceKeys(agentIndex, stableHosts, options.members), [agentIndex, stableHosts, options.members]);
     const filteredProjects = useMemoRef(() => {
@@ -235,6 +243,13 @@ function Projects({ hosts, view, row, excluded = new Set<string>() }: { excluded
       return out;
     }, [allProjects, stableHosts, tabWorkspaceKeys, allowedWorkspaceKeys]);
     projects = useSteadyList(filteredProjects);
+    const unmatched = useMemoRef(() => {
+      const native = new Set(allProjects.flatMap(p => p.items.map(w => w.key)));
+      const allowed = new Set(stableHosts);
+      return agentIndex.nonBackground.filter(a => allowed.has(a.hostId) && !native.has(a.workspaceKey)
+        && !excluded.has(a.memberKey) && matchesConversation(a, options)).sort(conversationOrder(options)).map(a => a.ref as AgentRef);
+    }, [agentIndex, stableHosts, allProjects, excluded, options]);
+    unfiled = useSteadyList(unmatched);
   } else {
     const tabWorkspacesQuery = useMemoRef(() => {
       const allowedMembers = memberLookup(options.members);
@@ -245,15 +260,37 @@ function Projects({ hosts, view, row, excluded = new Set<string>() }: { excluded
     const projectsQuery = useMemoRef(() => ({
       hosts: stableHosts,
       where: (workspace: any) => (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!allowedWorkspaceKeys || allowedWorkspaceKeys.has(workspace.ref.key)),
-      groupBy: (w: any) => ({ key: w.project.key, title: w.projectDisplayName }),
+      groupBy: (w: any) => w.project ? { key: w.project.key, title: w.projectDisplayName ?? undefined } : [],
     }), [stableHosts, options.members, tabWorkspaceKeys, allowedWorkspaceKeys]);
     projects = useSteadyList(useWorkspaces(projectsQuery));
+    const native = new Set(useWorkspaces({ hosts, where: w => !!w.project }).map(w => w.key));
+    unfiled = useSteadyList(useAgents({ hosts, where: a => !native.has(a.workspace.key)
+      && !excluded.has(a.hostId + ':' + a.id) && matchesConversation(a, options), orderBy: conversationOrder(options) }));
   }
   const projectWorkspaceSets = useMemoRef(() => new Map(projects.map(p => [p.key, new Set(p.items.map(w => w.key))])), [projects]);
-  if (!projects.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 12 }}>{t('No projects')}</Text>;
-  return <>{projects.map(p => p.items[0] && !foldersForHost(p.items[0].hostId).some(group => group.projectKey === p.key) && <ProjectBranch key={p.key} reference={p.items[0] as WorkspaceRef} workspaceKeys={projectWorkspaceSets.get(p.key)!} view={view} row={row} excluded={excluded} />)}</>;
+  const branches = hosts.flatMap(hostId => {
+    const groups = foldersForHost(hostId);
+    const native = projects.filter(p => p.items[0]?.hostId === hostId && !groups.some(g => g.projectKey === p.key && !g.nativePosition)).sort(projectOrder);
+    const roots = groups.filter(g => !g.parentId && (projectOnly || !g.topLevel) && !native.some(p => g.projectKey === p.key));
+    const entries = [
+      ...native.map(p => {
+        const key = 'project:' + p.key;
+        const placed = groups.find(g => g.projectKey === p.key);
+        const children = placed && groups.filter(g => g.parentId === placed.id).map(child =>
+          <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />);
+        return { key, node: <ProjectBranch key={key} reference={p.items[0] as WorkspaceRef} workspaceKeys={projectWorkspaceSets.get(p.key)!} view={view} row={row} excluded={excluded}>{children}</ProjectBranch> };
+      }),
+      ...roots.map(group => ({ key: group.projectKey ? 'project:' + group.projectKey : group.id,
+        node: <RootFolder key={JSON.stringify([hostId, group.id])} group={group} groups={groups} hostId={hostId} view={view} row={row} folderAction={folderAction} /> })),
+    ];
+    return restoreSlots(entries, options.branchOrders?.[hostId] ?? [], entry => entry.key).map(entry => entry.node);
+  });
+  if (!branches.length && !unfiled.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 11 }}>{t('No projects')}</Text>;
+  return <>{branches}
+    {unfiled.length > 0 && <Branch stateKey={'unfiled:' + hostsKey} title={t('Unfiled')} icon="folder" view={view}>{renderRows(unfiled, options, row, null, hosts.length === 1 ? hosts[0] : undefined)}</Branch>}
+  </>;
 }
-function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excluded?: Set<string>; view: PluginSidebarViewProps; hostId: string; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excluded?: Set<string>; view: PluginSidebarViewProps; hostId: string; row: RenderRow }) {
   const { options, unfiledOrder, agentIndex } = useConversationView();
   const order = unfiledOrder(hostId);
   let agents: readonly AgentRef[];
@@ -264,9 +301,9 @@ function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excl
     const agentsQuery = useMemoRef(() => ({ hosts: [hostId], where: (a: any) => !excluded.has(`${a.hostId}:${a.id}`) && matchesConversation(a, options), orderBy: conversationOrder(options, order) }), [hostId, excluded, options, order]);
     agents = useSteadyList(useAgents(agentsQuery));
   }
-  return <>{agents.length ? agents.map(agent => row(agent, null)) : <Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}</>;
+  return <>{agents.length ? renderRows(agents, options, row, null, hostId) : <Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}</>;
 }
-function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded = new Set<string>(), folderAction }: { folderAction?: FolderAction; excluded?: Set<string>; createFolder(hostId: string, name: string): Promise<boolean>; groups?: Group[]; host: {serverId: string; label: string; status?: string}; mode: 'server' | 'server-project'; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded = new Set<string>(), folderAction }: { folderAction?: FolderAction; excluded?: Set<string>; createFolder(hostId: string, name: string): Promise<boolean>; groups?: Group[]; host: {serverId: string; label: string; status?: string}; mode: 'server' | 'server-project'; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, agentIndex } = useConversationView();
   const [adding, setAdding] = useState(false);
   const [path, setPath] = useState('');
@@ -308,11 +345,11 @@ function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded
       </View>
     </View></EntryReveal>}>
     {adding && error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 11, lineHeight: 16, marginLeft: 32 }}>{error}</Text>}
-    {available ? mode === 'server-project' ? <Projects hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} row={row} view={view} excluded={excluded} /> : <Text style={{ color: c.foregroundMuted, padding: 8, fontSize: 11 }}>{host.status === 'connecting' ? t('Connecting…') : host.status === 'error' ? t('Connection error') : t('Offline')}</Text>}
-    {groups.filter(group => !group.parentId).map(group => <RootFolder key={group.id} group={group} groups={groups} hostId={host.serverId} view={view} row={row} folderAction={folderAction} />)}
+    {available ? mode === 'server-project' ? <Projects folderAction={folderAction} hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} row={row} view={view} excluded={excluded} /> : <Text style={{ color: c.foregroundMuted, padding: 8, fontSize: 11 }}>{host.status === 'connecting' ? t('Connecting…') : host.status === 'error' ? t('Connection error') : t('Offline')}</Text>}
+    {(!available || mode !== 'server-project') && groups.filter(group => !group.parentId).map(group => <RootFolder key={group.id} group={group} groups={groups} hostId={host.serverId} view={view} row={row} folderAction={folderAction} />)}
   </Branch>;
 }
-function FolderConversations({ group, hostId, row }: { group: Group; hostId: string; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function useFolderRows(group: Group, hostId: string) {
   const { options, agentIndex } = useConversationView();
   let agents: readonly AgentRef[];
   if (agentIndex) {
@@ -326,10 +363,11 @@ function FolderConversations({ group, hostId, row }: { group: Group; hostId: str
     }, [group.agentIds, hostId, options]);
     agents = useSteadyList(useAgents(agentsQuery));
   }
-  return <>{agents.map(agent => row(agent, group.id, hostId))}</>;
+  return conversationList(agents, options, hostId, group.id);
 }
-function FolderBranch({ group, groups, hostId, view, row, folderAction }: { folderAction?: FolderAction; group: Group; groups: Group[]; hostId: string; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+function FolderBranch({ group, groups, hostId, view, row, folderAction }: { folderAction?: FolderAction; group: Group; groups: Group[]; hostId: string; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, agentIndex } = useConversationView();
+  const { rows, list } = useFolderRows(group, hostId);
   let folderStatus: { state: string; hasUpdates: boolean };
   if (agentIndex) {
     const stateList = useMemoRef(() => {
@@ -348,12 +386,12 @@ function FolderBranch({ group, groups, hostId, view, row, folderAction }: { fold
     const agentStates = useAgents(agentStatesQuery);
     folderStatus = useMemoRef(() => aggregateStates(agentStates.map(bucket => bucket.key)), [agentStates]);
   }
-  return <FolderArrival fresh={options.freshFolderId === group.id}><Branch stateKey={`folder:${hostId}:${group.id}`} folderGroup={group} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} destination={{ hostId, groupId: group.id }} title={group.name} icon="folder" view={view} hoverAction action={<FolderAdd hostId={hostId} group={group} view={view} />} menuActions={folderAction ? [
+  return <FolderArrival fresh={options.freshFolderId === group.id}><Branch stateKey={`folder:${hostId}:${group.id}`} folderGroup={group} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} destination={{ hostId, groupId: group.id, list }} title={group.name} icon="folder" view={view} hoverAction action={<FolderAdd hostId={hostId} group={group} view={view} />} menuActions={folderAction ? [
     { id: 'rename', label: t('Rename…'), onSelect: () => folderAction(hostId, group, 'rename') },
     ...(!group.parentId ? [{ id: 'child', label: t('New subfolder…'), onSelect: () => folderAction(hostId, group, 'child') }] : []),
     { id: 'delete', label: t('Delete folder'), danger: true, onSelect: () => folderAction(hostId, group, 'delete') },
   ] : []}>
-    {group.agentIds.length ? <FolderConversations group={group} hostId={hostId} row={row} /> : <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
+    {rows.length ? rows.map(agent => row(agent, group.id, hostId, undefined, list)) : <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
     {groups.filter(child => child.parentId === group.id).map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}
   </Branch></FolderArrival>;
 }
@@ -378,7 +416,7 @@ function PlacedProject({ group, groups, hostId, view, row, folderAction }: Param
       [agentIndex, hostId, group.agentIds, options],
     );
   } else {
-    const workspacesQuery = useMemoRef(() => ({ hosts: [hostId], where: (workspace: any) => workspace.project.key === group.projectKey }), [hostId, group.projectKey]);
+    const workspacesQuery = useMemoRef(() => ({ hosts: [hostId], where: (workspace: any) => workspace.project?.key === group.projectKey }), [hostId, group.projectKey]);
     workspaces = useWorkspaces(workspacesQuery);
     const tabWorkspacesQuery = useMemoRef(() => {
       if (!options.members) return { hosts: [hostId], where: () => false, groupBy: (agent: any) => agent.workspace.key };
@@ -414,13 +452,13 @@ export function ProjectFolder({ options, agentIndex, projects, projectsByKey, fo
   const ctx = useMemoRef(() => ({ options, agentIndex, projects, projectsByKey, foldersForHost, chooseDestination, pickerTree, getPickerTree, addConversations, revision, unfiledOrder: () => [] as readonly string[] }), [options, agentIndex, projects, projectsByKey, foldersForHost, chooseDestination, pickerTree, getPickerTree, addConversations, revision]);
   return <ConversationViewContext.Provider value={ctx}><View style={{ marginLeft: props.group.parentId ? 12 : 0 }}><PlacedProject {...props} /></View></ConversationViewContext.Provider>;
 }
-export function AutomaticTree({ pickerTree, getPickerTree, mode, hosts, view, row, createFolder, foldersForHost, folderAction, assignedConversations, conversationOptions = defaultConversationOptions, agentIndex, projects, projectsByKey, addConversations, revision, unfiledOrder = () => [] }: { agentIndex?: AgentIndex; projects?: readonly ProjectGroupEntry[]; projectsByKey?: ReadonlyMap<string, ProjectGroupEntry>; pickerTree?: import('react').ContextType<typeof ConversationViewContext>['pickerTree']; getPickerTree?: import('react').ContextType<typeof ConversationViewContext>['getPickerTree']; addConversations?: import('react').ContextType<typeof ConversationViewContext>['addConversations']; revision?: string; assignedConversations?: Set<string>; conversationOptions?: ConversationOptions; unfiledOrder?(hostId: string): readonly string[]; folderAction?: FolderAction; createFolder(hostId: string, name: string): Promise<boolean>; foldersForHost(hostId: string): Group[]; mode: 'server' | 'project' | 'server-project'; hosts: readonly { serverId: string; label: string; status?: string }[]; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+export function AutomaticTree({ pickerTree, getPickerTree, mode, hosts, view, row, createFolder, foldersForHost, folderAction, assignedConversations, conversationOptions = defaultConversationOptions, agentIndex, projects, projectsByKey, addConversations, revision, unfiledOrder = () => [] }: { agentIndex?: AgentIndex; projects?: readonly ProjectGroupEntry[]; projectsByKey?: ReadonlyMap<string, ProjectGroupEntry>; pickerTree?: import('react').ContextType<typeof ConversationViewContext>['pickerTree']; getPickerTree?: import('react').ContextType<typeof ConversationViewContext>['getPickerTree']; addConversations?: import('react').ContextType<typeof ConversationViewContext>['addConversations']; revision?: string; assignedConversations?: Set<string>; conversationOptions?: ConversationOptions; unfiledOrder?(hostId: string): readonly string[]; folderAction?: FolderAction; createFolder(hostId: string, name: string): Promise<boolean>; foldersForHost(hostId: string): Group[]; mode: 'server' | 'project' | 'server-project'; hosts: readonly { serverId: string; label: string; status?: string }[]; view: PluginSidebarViewProps; row: RenderRow }) {
   const ctx = useMemoRef(() => ({ pickerTree, getPickerTree, options: conversationOptions, agentIndex, projects, projectsByKey, unfiledOrder, foldersForHost, addConversations, revision }), [pickerTree, getPickerTree, conversationOptions, agentIndex, projects, projectsByKey, unfiledOrder, foldersForHost, addConversations, revision]);
   const hostIds = useMemoRef(() => hosts.map(h => h.serverId), [hosts]);
   if (!hosts.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8 }}>{t('No connected servers')}</Text>;
   const excluded = assignedConversations ?? new Set(hosts.flatMap(host => foldersForHost(host.serverId).flatMap(group => group.agentIds.map(id => { const ref = memberRef(host.serverId, id); return `${ref.hostId}:${ref.agentId}`; }))));
-  const rootFolders = hosts.flatMap(host => foldersForHost(host.serverId).filter(group => (group.topLevel || mode === 'project') && !group.parentId).map(group => <RootFolder key={`${host.serverId}:${group.id}`} group={group} groups={foldersForHost(host.serverId)} hostId={host.serverId} view={view} row={row} folderAction={folderAction} />));
-  return <ConversationViewContext.Provider value={ctx}>{mode === 'project' ? <Projects hosts={hostIds} view={view} row={row} excluded={excluded} /> : hosts.map(host => {
+  const rootFolders = hosts.flatMap(host => foldersForHost(host.serverId).filter(group => group.topLevel && mode !== 'project' && !group.parentId).map(group => <RootFolder key={`${host.serverId}:${group.id}`} group={group} groups={foldersForHost(host.serverId)} hostId={host.serverId} view={view} row={row} folderAction={folderAction} />));
+  return <ConversationViewContext.Provider value={ctx}>{mode === 'project' ? <Projects projectOnly folderAction={folderAction} hosts={hostIds} view={view} row={row} excluded={excluded} /> : hosts.map(host => {
     const groups = foldersForHost(host.serverId);
     const rootIds = new Set(groups.filter(group => group.topLevel).map(group => group.id));
     return <HostBranch key={host.serverId} host={host} mode={mode} view={view} row={row} createFolder={createFolder} folderAction={folderAction} excluded={excluded} groups={groups.filter(group => !group.topLevel && !(group.parentId && rootIds.has(group.parentId)))} />;

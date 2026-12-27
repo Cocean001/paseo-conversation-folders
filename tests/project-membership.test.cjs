@@ -1,0 +1,96 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('typescript');
+function load(path, imports = {}) {
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(require.resolve(path), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function('require', 'exports', code)(name => imports[name], module.exports);
+  return module.exports;
+}
+const policy = load('../shared/conversations.ts');
+const model = load('../shared/model.ts');
+function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {}) {
+  const states = []; let cursor = 0, tree;
+  const jsx = (type, props) => ({ type, props: props || {} });
+  const queries = [];
+  const context = { options: { ...policy.defaultConversationOptions, ...options }, foldersForHost: () => groups, unfiledOrder: () => [] };
+  const imports = {
+    './i18n': { t: s=>s }, './view-state': { useViewState:()=>null, useBranchOpen:()=>[true,()=>{}] },
+    './steady': {useSteadyList:list=>list}, './touch-drag':{useTouchDrag:()=>null},
+    '../shared/activity':{timeBucket:()=> 'today'}, '../shared/identity':{projectTile:()=>({letter:'P',color:'#555555'})},
+    react: { useState(value) { const i = cursor++; if (!(i in states)) states[i] = value; return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }]; }, useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; }, useEffect() {} },
+    'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View', Text: 'Text', Platform: {OS:'web'} },
+    '@getpaseo/plugin/client': {
+      useAgents(query) {
+        queries.push(query);
+        const rows = agents.filter(agent => (!query.hosts || query.hosts.includes(agent.hostId)) && (!query.where || query.where(agent)));
+        if (query.orderBy) rows.sort(query.orderBy);
+        if (!query.groupBy) return rows;
+        const buckets = new Map();
+        for (const row of rows) { const key = query.groupBy(row); if (!buckets.has(key)) buckets.set(key, { key, items: [] }); buckets.get(key).items.push(row); }
+        return [...buckets.values()];
+      },
+      useWorkspaces(query) {
+        const rows = workspaces.filter(workspace => (!query.hosts || query.hosts.includes(workspace.ref.hostId)) && (!query.where || query.where(workspace)));
+        if (!query.groupBy) return rows.map(workspace => workspace.ref);
+        const buckets = new Map();
+        for (const workspace of rows) { const group = query.groupBy(workspace); if (Array.isArray(group) && !group.length) continue; const { key, title } = group; if (!buckets.has(key)) buckets.set(key, { key, title, items: [] }); buckets.get(key).items.push(workspace.ref); }
+        return [...buckets.values()];
+      },
+      useWorkspace: reference => workspaces.find(workspace => workspace.ref.key === reference.key),
+      useSettings: () => ({ status: 'ready', values: { projects: {} }, revision: '1', save() { throw Error('Initial display must not write settings'); } }),
+    },
+    './conversation-view': { ConversationViewContext:{Provider:'Provider'}, useConversationView: () => context }, './visuals': { FeedbackPressable: 'Button', Reveal: 'Reveal', ActionRow: 'ActionRow', BranchIcon: 'BranchIcon', Disclosure: 'Disclosure' },
+    './web': { bindRowContextMenu: () => () => {} }, '../shared/conversations': policy, '../shared/model': model, '../shared/status': { aggregateStates: () => ({ state: 'idle' }), conversationState: () => 'idle', quietSubtask:()=>false },
+  };
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(require.resolve('../client/automatic-tree.tsx'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function('require', 'exports', code + '\nexports.Projects=Projects;exports.ProjectBranch=ProjectBranch;')(name => imports[name] || {}, module.exports);
+  const view = { active: {agent:null}, theme: { colors: {} }, layout: { compact: false, platform: 'web' } };
+  function render(name, props = {}) { cursor = 0; tree = module.exports[name]({ view, row: agent => ({ type: 'Conversation', props: { agent } }), ...props }); return tree; }
+  function walk(node) { return Array.isArray(node) ? node.flatMap(walk) : node && typeof node === 'object' ? [node, ...walk(node.props?.children)] : []; }
+  const nodes = () => walk(tree);
+  return { render, nodes, agents, workspaces, queries, context };
+}
+const workspace = (host, id, project = id) => ({ ref: { hostId: host, key: `${host}:${id}`, id }, project: { key: `${host}:${project}` }, projectDisplayName: project });
+const agent = (host, id, workspaceId) => ({ hostId: host, id, key: `${host}:${id}`, title: id, status: 'idle', createdAt: '2026-01-01', lastActivityAt: '2026-01-01', workspace: { key: `${host}:${workspaceId}` } });
+
+test('a placed project does not reclaim chats moved to a folder on another host', () => {
+  const w = workspace('local', 'main');
+  const chats = [agent('local', 'moved', 'main'), agent('local', 'stays', 'main')];
+  const state = { mode: 'folders', groups: [{ id: 'p', name: 'Main', projectKey: w.project.key, agentIds: [] }], ungroupedOrder: [] };
+  const assignments = [{ hostId: 'local', agentId: 'moved', folderHostId: 'remote', groupId: 'r' }];
+  const { groups } = model.withProjectMembers(state, 'local', [{ key: w.project.key, workspaceKeys: [w.ref.key] }], chats, assignments);
+  const h = fixture({ workspaces: [w], agents: chats, groups });
+  h.render('ProjectBranch', { reference: w.ref, workspaceKeys: new Set([w.ref.key]) });
+  assert.deepEqual(h.nodes().filter(node => node.type === 'Conversation').map(node => node.props.agent.id), ['stays']);
+  assert.equal(h.queries.at(-1).where(chats[0]), false, 'moved chat should not affect the project badge');
+});
+
+test('workspaces with no project stay visible in Unfiled and respect folder assignments', () => {
+  const detached = { ...workspace('local', 'solo'), project: null, projectDisplayName: null };
+  const h = fixture({ workspaces: [detached], agents: [agent('local', 'a', 'solo'), agent('local', 'b', 'solo')] });
+  h.render('Projects', { hosts: ['local'], excluded: new Set(['local:b']) });
+  assert.equal(h.nodes().filter(node => node.props.title === 'Unfiled').length, 1);
+  assert.deepEqual(h.nodes().filter(node => node.type === 'Conversation').map(node => node.props.agent.id), ['a']);
+  h.workspaces[0] = workspace('local', 'solo');
+  h.render('Projects', { hosts: ['local'] });
+  assert.equal(h.nodes().some(node => node.props.title === 'Unfiled'), false);
+  assert.ok(h.nodes().some(node => node.props.reference?.key === 'local:solo'));
+});
+
+test('project order survives reversed host snapshots and the first explicit member', () => {
+  const workspaces = ['Studio','Atlas','Orbit'].map(name=>workspace('local', name));
+  const h=fixture({ workspaces });
+  const show=()=>{
+    h.render('Projects',{hosts:['local']});
+    return h.nodes().filter(node=>node.props.reference).map(node=>node.props.reference.id);
+  };
+  assert.deepEqual(show(),['Atlas','Orbit','Studio']);
+  workspaces.reverse();
+  h.context.foldersForHost=()=>[{id:'saved',projectKey:'local:Orbit',name:'Orbit',nativePosition:true,agentIds:['moved']}];
+  assert.deepEqual(show(),['Atlas','Orbit','Studio']);
+  h.context.options.branchOrders={local:['project:local:Studio','project:local:Atlas','project:local:Orbit']};
+  assert.deepEqual(show(),['Studio','Atlas','Orbit']);
+});

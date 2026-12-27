@@ -1,7 +1,7 @@
 /** Pure immutable operations. No agent or workspace is modified or deleted. */
-export interface Group { id: string; parentId?: string; topLevel?: boolean; projectKey?: string; name: string; agentIds: string[] }
+export interface Group { id: string; parentId?: string; topLevel?: boolean; nativePosition?: boolean; projectKey?: string; name: string; agentIds: string[] }
 export interface FolderAssignment { hostId: string; agentId: string; folderHostId: string; groupId: string | null; beforeId?: string; beforeHostId?: string }
-export interface Organization { assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
+export interface Organization { branchOrder?: string[]; rowOrders?: Record<string, string[]>; assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
 export function moveAgent(state: Organization, agentId: string, groupId: string | null, beforeId?: string): Organization {
   if (beforeId === agentId) return state;
   if (groupId !== null && !state.groups.some(g => g.id === groupId)) return state;
@@ -88,7 +88,7 @@ export function canRelocateGroup(groups: readonly Group[], sourceId: string, des
 export function relocateGroup(state: Organization, sourceId: string, destination: GroupPlacement): Organization {
   if (!canRelocateGroup(state.groups, sourceId, destination)) return state;
   const source = state.groups.find(group => group.id === sourceId)!;
-  const { parentId: _parent, topLevel: _root, ...folder } = source;
+  const { parentId: _parent, topLevel: _root, nativePosition: _native, ...folder } = source;
   const moved = { ...folder, ...(destination.parentId !== null ? { parentId: destination.parentId } : destination.topLevel ? { topLevel: true } : {}) };
   const groups = state.groups.filter(group => group.id !== sourceId);
   const index = destination.siblingId ? groups.findIndex(group => group.id === destination.siblingId) : -1;
@@ -135,6 +135,15 @@ export function withProjectMembers(state: Organization, hostId: string, projects
       if (owners && (owners.size > 1 || !owners.has(group.id))) continue;
       const id = memberId(hostId, agent.hostId, agent.id);
       if (!seen.has(id)) { seen.add(id); merged.push(id); }
+    }
+    // Legacy drops were replayed before native project rows existed. Resolve their anchors now.
+    for (const assignment of assignments) {
+      if (assignment.folderHostId !== hostId || assignment.groupId !== group.id || !assignment.beforeId) continue;
+      const id = memberId(hostId, assignment.hostId, assignment.agentId);
+      const before = memberId(hostId, assignment.beforeHostId ?? hostId, assignment.beforeId);
+      if (id === before || !merged.includes(before) || !merged.includes(id)) continue;
+      merged.splice(merged.indexOf(id), 1);
+      merged.splice(merged.indexOf(before), 0, id);
     }
     return { ...group, agentIds: merged };
   }) };

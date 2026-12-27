@@ -268,7 +268,7 @@ test('AutomaticTree branches make zero useAgents and zero useWorkspaces calls wh
   const code = ts.transpileModule(
     fs.readFileSync(require.resolve('../client/automatic-tree.tsx'), 'utf8'),
     { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } },
-  ).outputText + '\nexports.ProjectBranch=ProjectBranch;exports.Projects=Projects;exports.HostBranch=HostBranch;exports.ServerChats=ServerChats;exports.FolderBranch=FolderBranch;exports.FolderConversations=FolderConversations;exports.PlacedProject=PlacedProject;';
+  ).outputText + '\nexports.ProjectBranch=ProjectBranch;exports.Projects=Projects;exports.HostBranch=HostBranch;exports.ServerChats=ServerChats;exports.FolderBranch=FolderBranch;exports.useFolderRows=useFolderRows;exports.PlacedProject=PlacedProject;';
 
   const imports = {
     react,
@@ -325,7 +325,8 @@ test('AutomaticTree branches make zero useAgents and zero useWorkspaces calls wh
   mod.exports.FolderBranch({ group: { id: 'f1', name: 'F', agentIds: ['a1'] }, groups: [], hostId: 'local', view, row });
 
   cursor = 0; states.length = 0;
-  mod.exports.FolderConversations({ group: { id: 'f1', name: 'F', agentIds: ['a1'] }, hostId: 'local', row });
+  const folderRows = mod.exports.useFolderRows({ id: 'f1', name: 'F', agentIds: ['a1'] }, 'local');
+  assert.deepEqual(folderRows.rows.map(ref => ref.id), ['a1']);
 
   cursor = 0; states.length = 0;
   mod.exports.PlacedProject({ group: { id: 'pp', name: 'P1', projectKey: 'p-1', agentIds: [] }, groups: [], hostId: 'local', view, row });
