@@ -22,9 +22,9 @@ export const hostOrganizations = defineSettings({
 export const displayPreferences = defineSettings({
   id: 'display-preferences', scope: 'host', version: 1,
   schema: z.object({
-    grouping: z.enum(['manual', 'server', 'project', 'server-project']).default('manual'),
+    grouping: z.enum(['manual', 'server', 'project', 'server-project']).default('project'),
     showServer: z.boolean().default(false),
-    showTabs: z.boolean().default(true),
+    showTabs: z.boolean().default(false),
     tabStyle: z.enum(['full', 'compact', 'number']).default('full'),
     showCounts: z.boolean().default(true),
     multilineTitles: z.boolean().default(false),

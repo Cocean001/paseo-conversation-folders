@@ -11,6 +11,8 @@ test('registers the conversation folders sidebar view', () => {
   const cleanup = mod.exports.default(client);
   assert.equal(registrations.length, 1);
   assert.equal(registrations[0].id, 'folders');
+  assert.equal(registrations[0].title, 'FolderKit · Chat Folders');
+  assert.equal(registrations[0].description, 'viewDescription');
   assert.equal(registrations[0].Component, 'Sidebar');
   cleanup(); assert.deepEqual(removed, ['folders']);
 });

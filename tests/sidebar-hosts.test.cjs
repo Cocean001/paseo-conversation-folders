@@ -3,12 +3,12 @@ const assert = require('node:assert/strict');
 const ts = require('typescript');
 const fs = require('node:fs');
 let extraWorkspaces = [];
-function harness(snapshots = [], layout = { compact: false, platform: 'web' }) {
+function harness(snapshots = [], layout = { compact: false, platform: 'web' }, firstRun = false) {
   let cursor = 0, states = [], tree, effects = [], query;
   const owner = { status: 'ready', values: { mode: 'folders', groups: [{ id: 'local-folder', name: '原有分组', agentIds: [] }], ungroupedOrder: [] }, revision: '1', async save(next) { this.values = next; return true; } };
   const extra = { status: 'ready', values: { hosts: {} }, revision: '1', async save(next) { this.values = next; return true; } };
   const pins = { status: 'ready', values: { items: [] }, revision: 'p1', async save(next) { this.values = next; return true; } };
-  const prefs = { status: 'ready', values: { grouping: 'manual', showServer: false, showTabs: true, tabStyle: 'full', showCounts: true, multilineTitles: false }, revision: '1', async save(next) { this.values = next; return true; } };
+  const prefs = { status: firstRun ? 'loading' : 'ready', values: { grouping: 'manual', showServer: false, showTabs: true, tabStyle: 'full', showCounts: true, multilineTitles: false }, revision: '1', async save(next) { this.values = next; return true; } };
   const bar = {status:'ready', values:{aliases:{},order:[],pinned:[]}, revision:'s1',async save(next){this.values=next;return true;}};
   const readHost = async () => ({ hostId: 'local' });
   const jsx = (type, props) => ({ type, props: props || {} });
@@ -108,6 +108,15 @@ test('All hosts has display actions but no rename, and does not select all on ri
   menu.select('compact');await new Promise(r=>setImmediate(r));h.render();
   assert.equal(h.prefs.values.tabStyle,'compact');
   assert.equal(h.find('Select host 远端').props['aria-selected'],true);
+});
+
+test('first run groups by project and does not show the server filter tabs',async()=>{
+ const h=harness([],undefined,true);await new Promise(resolve=>setImmediate(resolve));h.render();
+ const tree=h.nodes().find(node=>node.type==='AutomaticTree');assert.ok(tree);
+ assert.equal(tree.props.mode,'project');
+ assert.deepEqual(tree.props.hosts.map(host=>host.serverId),['local','remote']);
+ assert.equal(h.find('Server tabs'),undefined);
+ assert.equal(h.nodes().some(node=>node.props?.accessibilityRole==='tab'&&String(node.props.accessibilityLabel).startsWith('Select host ')),false);
 });
 
 test('multiple configured hosts no longer block sidebar; original groups preserved', async () => { const h = harness(); await new Promise(r => setImmediate(r)); h.render(); assert.ok(h.find('Folder 原有分组')); assert.deepEqual(h.query().hosts, ['local']); assert.ok(h.find('Select host 远端')); });

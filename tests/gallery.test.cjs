@@ -32,11 +32,13 @@ test('FolderKit gallery pairs Chinese and default media by feature, not by conca
 test('localized summaries match the plugin, sidebar and documentation', () => {
   const strings = fs.readFileSync(path.join(root, 'client/i18n.ts'), 'utf8');
   for (const [entry, suffix] of [[manifest, ''], [manifest.translations['zh-CN'], '.zh-CN']]) {
-    assert.ok(strings.includes(entry.name));
+    // The marketplace name is localized; the sidebar picker uses one English title.
     assert.ok(strings.includes(entry.description));
     for (const name of ['OVERVIEW', 'README']) {
       const doc = fs.readFileSync(path.join(root, name + suffix + '.md'), 'utf8');
       assert.ok(doc.includes(entry.name));
+      assert.ok(doc.includes('**FolderKit · Chat Folders**'));
+      assert.ok(doc.includes(suffix ? '**侧边栏**' : '**Sidebar**'));
       assert.ok(doc.includes(entry.description));
     }
   }

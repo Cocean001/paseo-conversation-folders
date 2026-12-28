@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Drag agent chats into conversation folders in the sidebar and find them later with project grouping, custom tabs and filters.
+Put chats from different servers into folders, group them by project, and switch tabs. Track active tasks and subtasks, and search or filter chats.
 
 ## Install
 
@@ -12,10 +12,23 @@ Requires Paseo `>=0.16.0-beta.1 <0.23.0` on the daemon and clients.
 paseo plugin install https://github.com/Cocean001/paseo-conversation-folders
 ```
 
-Select **FolderKit · Chat Folders** in **Settings → Sidebar → Sidebar view**. Paseo stores this choice per device, so select it in each desktop app, browser, and phone you use.
+## Get started
 
-## Use
+1. Open **Settings** in Paseo and select **Sidebar** on the left.
+2. Under **Sidebar view**, open the **View** dropdown.
+3. Choose **FolderKit · Chat Folders**, then select **Back**.
 
+Chats are grouped by project on first use. Select a project to see its chats. Chats without a project appear in **Unfiled**.
+
+Set this once per device. To switch back, choose the default view in step 3.
+
+## Features
+
+- To switch between servers, go to **View options → Server tabs → Show server tabs**.
+- **Organize**, **Status**, and **Relations** separate folder management, task health, and parent/subtask trees. The Status view prioritizes approvals and errors; Relations keeps each task family together and follows the active conversation.
+- **Sidebar settings** are per device: tune text size, row spacing, line visibility/color/width, 8–40 px tree indentation, and 0–24 px corner radius. Changes preview before saving.
+- Right-click or long-press a server tab to rename its local display label, pin it, or move it left/right. The tab-bar submenu changes name/count display. These settings never rename the actual server or change its filter.
+- Workspace labels appear below conversation titles and can also filter chats. Copy-path and copy-branch actions confirm success or failure with a toast.
 - The search box at the top filters conversations by title. While it has text and the host runs the Transcript Search plugin, **Search full transcripts for “…”** below it opens that plugin with the same query. **In progress** lists what is running, waiting for your approval, or finished but unread, across all projects; fold it from its heading.
 - **Pin conversation** in a conversation's menu keeps it in **Pinned** above everything else, newest pin first, on every device connected to the host. A pinned conversation leaves its project list until you unpin it; search and status filters still find it there.
 - When the sidebar is short (a small window, or many Paseo header and footer items), rows get denser: titles default to one line, **In progress** shows at most three rows when opened, and section headings shrink.

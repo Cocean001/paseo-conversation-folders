@@ -1,8 +1,8 @@
 import { defineTranslations, useTranslation } from '@getpaseo/plugin/client';
 
 export const messages = defineTranslations({ resources: {
-  en: { viewTitle: 'FolderKit · Chat Folders', viewDescription: 'Drag agent chats into conversation folders in the sidebar and find them later with project grouping, custom tabs and filters.' },
-  'zh-CN': { viewTitle: 'FolderKit · 对话文件夹', viewDescription: '在侧边栏用聊天文件夹整理 Agent 会话，支持项目分组、跨服务器拖放、自定义标签页和筛选。' },
+  en: { viewDescription: 'Put chats from different servers into folders, group them by project, and switch tabs. Track active tasks and subtasks, and search or filter chats.' },
+  'zh-CN': { viewDescription: '把不同服务器的 Agent 对话放进文件夹，按项目整理并用标签页切换；查看进行中任务和子任务，也能搜索筛选。' },
 } });
 
 // English source text is the key, so untranslated strings fall back to English unchanged.
