@@ -16,7 +16,7 @@
     "zod": "^4.4.3"
   },
   "license": "MIT",
-  "description": "Drag agent chats into conversation folders in the sidebar and find them later with project grouping, custom tabs and filters.",
+  "description": "Organize agent chats from different servers in sidebar folders.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Cocean001/paseo-conversation-folders.git"

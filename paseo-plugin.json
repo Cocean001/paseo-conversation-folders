@@ -5,11 +5,11 @@
   "requirements": {
     "paseo": ">=0.16.0-beta.1 <0.23.0"
   },
-  "description": "Put chats from different servers into folders, group them by project, and switch tabs. Track active tasks and subtasks, and search or filter chats.",
+  "description": "Organize agent chats from different servers in sidebar folders.",
   "translations": {
     "zh-CN": {
       "name": "FolderKit · 对话文件夹",
-      "description": "把不同服务器的 Agent 对话放进文件夹，按项目整理并用标签页切换；查看进行中任务和子任务，也能搜索筛选。",
+      "description": "用文件夹整理不同服务器上的 Agent 对话。",
       "media": [
         "assets/screenshots/folderkit.png",
         "assets/screenshots/folders-zh-cn.png",
@@ -21,7 +21,7 @@
     },
     "zh": {
       "name": "FolderKit · 对话文件夹",
-      "description": "把不同服务器的 Agent 对话放进文件夹，按项目整理并用标签页切换；查看进行中任务和子任务，也能搜索筛选。",
+      "description": "用文件夹整理不同服务器上的 Agent 对话。",
       "media": [
         "assets/screenshots/folderkit.png",
         "assets/screenshots/folders-zh-cn.png",
