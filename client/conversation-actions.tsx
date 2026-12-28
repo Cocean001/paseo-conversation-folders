@@ -1,13 +1,14 @@
+import { LayoutContext } from './layout-context';
 import { ActionDialog } from './action-dialog';
 import { showConversationTooltip, isSidebarDragging, touchMenu } from './web';
 import { activityTime } from '../shared/activity';
 import { hostContext } from '../shared/host-context';
 import { deleteConversation, renameConversation } from '../shared/conversation-actions';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { View, Text } from 'react-native';
 import { useAgent, useWorkspace, useHosts, usePaseo, useRpc, type AgentRef, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
-import { TextInput, copyText } from '@getpaseo/plugin/client/ui';
-import { ContextMenu, type MenuPoint, type MenuAction } from './context-menu';
+import { TextInput, copyText, useToast } from '@getpaseo/plugin/client/ui';
+import { ContextMenu, MENU_WIDTH, type MenuPoint, type MenuAction } from './context-menu';
 import { ActionRow, FeedbackPressable, Glyph } from './visuals';
 import { t, timeLabel } from './i18n';
 import { usePins } from './pins';
@@ -29,8 +30,9 @@ function ActivityText({ reference, color }: { reference: AgentRef; color: string
   return <Text selectable={false} accessibilityLabel={activity ? `Last activity ${activity}` : undefined} numberOfLines={1} style={{color,fontSize:11,paddingRight:8}}>{timeLabel(activity)}</Text>;
 }
 /** Actions stay attached to the conversation's source host, including mixed-host folders. */
-export function ConversationActions({ reference, view, ownerHost: providedOwnerHost, children }: { reference: AgentRef; view: PluginSidebarViewProps; ownerHost?: string | null; children(openMenu: () => void): ReactNode }) {
+export function ConversationActions({ reference, view, ownerHost: providedOwnerHost, children }: { reference: AgentRef; view: PluginSidebarViewProps; ownerHost?: string | null; children(openMenu: () => void, labels: readonly string[]): ReactNode }) {
   const paseo = usePaseo();
+  const toast = useToast();
   const removeConversation = useRpc(deleteConversation);
   const renameAgent = useRpc(renameConversation);
   const readHost = useRpc(hostContext);
@@ -50,19 +52,23 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const more = useRef<View>(null);
+  const nameInput = useRef<import('react-native').TextInput>(null);
+  const editingName = dialog === 'rename-agent' || dialog === 'rename' || dialog === 'labels';
   const row = useRef<View>(null);
   const c = view.theme.colors;
   const title = agent?.title || t('Untitled conversation');
   const sourceHostName = hosts.find(host => host.serverId === reference.hostId)?.label || 'Disconnected server';
   const hostName = /macbook/i.test(sourceHostName) ? 'MacBook' : sourceHostName;
+  const { cornerRadius } = useContext(LayoutContext);
+  const labelText = workspace?.labels.join(' · ');
   const hideTooltip = useRef<() => void>(() => {});
   useEffect(() => {
     if (!hovered || anchor || dialog || view.layout.compact || view.layout.platform !== 'web') return;
-    const timer = setTimeout(() => { hideTooltip.current = showConversationTooltip(row.current, { title, host:hostName, path:workspace?.directory }, c); }, 650);
+    const timer = setTimeout(() => { hideTooltip.current = showConversationTooltip(row.current, { title, host:hostName, path:workspace?.directory, labels:labelText }, c, cornerRadius); }, 650);
     return () => { clearTimeout(timer); hideTooltip.current(); };
-  }, [hovered, anchor, dialog, view.layout.compact, view.layout.platform, title, hostName, workspace?.directory, c]);
+  }, [hovered, anchor, dialog, view.layout.compact, view.layout.platform, title, hostName, workspace?.directory, labelText, c, cornerRadius]);
   // Touch rows have no menu button; long-press anchors the menu under the row instead.
-  const open = () => { if (isSidebarDragging(row.current)) return; (more.current ?? row.current)?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-208,y:y+height+4})); };
+  const open = () => { if (isSidebarDragging(row.current)) return; (more.current ?? row.current)?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-MENU_WIDTH,y:y+height+4})); };
   const edit = (kind: Dialog) => { setError(null); setDraft(kind === 'rename-agent' ? title : kind === 'rename' ? workspace?.title || workspace?.name || '' : ''); setDialog(kind); };
   async function run(action: () => Promise<unknown>) {
     if (pending.current) return;
@@ -71,19 +77,31 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not complete action. Check the source host connection and try again.'); }
     finally { pending.current = false; setBusy(false); }
   }
+  function copy(field: 'directory' | 'branch') {
+    const text = workspace?.[field];
+    if (!text) return;
+    void run(async () => {
+      try { await copyText(text); }
+      catch {
+        toast.error(t(field === 'directory' ? 'Could not copy path. Try again.' : 'Could not copy branch name. Try again.'));
+        return;
+      }
+      toast.show(t(field === 'directory' ? 'Path copied' : 'Branch name copied'), { variant:'success', durationMs:1800 });
+    });
+  }
   const workspaceHandle = () => { if (!agent) throw new Error('This conversation is no longer available.'); return paseo.workspaces.ref(agent.workspace); };
   const actions: MenuAction[] = [
-    ...(pins ? [{ id: 'pin-conversation', label: pinned ? t('Unpin conversation') : t('Pin conversation'), disabled: busy, onSelect: () => { void run(async () => { if (!await pins.toggle(reference)) throw new Error('Could not save the pin. Refresh and try again.'); }); } }] : []),
-    { id: 'open-workspace', label: t('Open workspace'), disabled: !agent || busy, onSelect: () => { if (agent) view.navigation.openWorkspace(agent.workspace); } },
-    { id: 'copy-path', label: t('Copy path'), disabled: !workspace || busy, onSelect: () => { void run(() => copyText(workspace!.directory)); } },
-    { id: 'copy-branch', label: t('Copy branch name'), disabled: !workspace?.branch || busy, onSelect: () => { void run(() => copyText(workspace!.branch!)); } },
+    ...(pins ? [{ id: 'pin-conversation', icon: pinned ? 'PinOff' : 'Pin', label: pinned ? t('Unpin conversation') : t('Pin conversation'), disabled: busy, onSelect: () => { void run(async () => { if (!await pins.toggle(reference)) throw new Error('Could not save the pin. Refresh and try again.'); }); } }] : []),
     { id: 'rename-agent', label: t('Rename conversation…'), disabled: !agent || busy || ownerHost !== reference.hostId, onSelect: () => edit('rename-agent') },
+    { id: 'open-workspace', separatorBefore: true, label: t('Open workspace'), disabled: !agent || busy, onSelect: () => { if (agent) view.navigation.openWorkspace(agent.workspace); } },
+    { id: 'pin', icon: workspace?.pinned ? 'PinOff' : 'Pin', label: workspace?.pinned ? t('Unpin workspace') : t('Pin workspace'), disabled: !workspace || busy, onSelect: () => { void run(() => workspaceHandle().setPinned(!workspace?.pinned)); } },
     { id: 'rename', label: t('Rename workspace…'), disabled: !workspace || busy, onSelect: () => edit('rename') },
-    { id: 'pin', label: workspace?.pinned ? t('Unpin workspace') : t('Pin workspace'), disabled: !workspace || busy, onSelect: () => { void run(() => workspaceHandle().setPinned(!workspace?.pinned)); } },
     { id: 'labels', label: t('Labels…'), disabled: !workspace || busy, onSelect: () => edit('labels') },
-    { id: 'archive-agent', label: t('Archive conversation…'), disabled: !agent || busy, onSelect: () => edit('archive-agent') },
-    { id: 'delete-agent', label: t('Delete conversation…'), danger: true, disabled: !agent || busy || ownerHost !== reference.hostId, onSelect: () => edit('delete-agent') },
+    { id: 'copy-path', separatorBefore: true, label: t('Copy path'), disabled: !workspace?.directory || busy, onSelect: () => copy('directory') },
+    { id: 'copy-branch', label: t('Copy branch name'), disabled: !workspace?.branch || busy, onSelect: () => copy('branch') },
+    { id: 'archive-agent', separatorBefore: true, label: t('Archive conversation…'), disabled: !agent || busy, onSelect: () => edit('archive-agent') },
     { id: 'archive-workspace', label: t('Archive workspace…'), disabled: !workspace || busy, onSelect: () => edit('archive-workspace') },
+    { id: 'delete-agent', separatorBefore: true, label: t('Delete conversation…'), danger: true, disabled: !agent || busy || ownerHost !== reference.hostId, onSelect: () => edit('delete-agent') },
   ];
   const close = () => { if (!pending.current) { setDialog(null); setError(null); } };
   const submit = () => {
@@ -115,7 +133,7 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
   const time = <ActivityText reference={reference} color={c.foregroundMuted} />;
   const contextEvents = view.layout.platform === 'web' ? {
     onContextMenu: (event: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }) => { event.preventDefault(); event.stopPropagation(); setAnchor({ x:event.clientX, y:event.clientY }); },
-    onKeyDown: (event: { key: string; shiftKey: boolean; preventDefault(): void; stopPropagation(): void }) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); event.stopPropagation(); row.current?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-208,y:y+height})); } },
+    onKeyDown: (event: { key: string; shiftKey: boolean; preventDefault(): void; stopPropagation(): void }) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); event.stopPropagation(); row.current?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-MENU_WIDTH,y:y+height})); } },
   } : {};
   return <View ref={row} style={{ minWidth: 0, paddingVertical: 2 }} onPointerEnter={event => { if(event.nativeEvent.pointerType !== 'touch')setHovered(true); }} onPointerLeave={() => setHovered(false)} {...contextEvents}>
     {/* Touch screens, tablets included, have no hover: rows show the time and long-press opens the menu. */}
@@ -123,14 +141,14 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
       <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`Archive ${title}`} disabled={busy || !agent} onPress={() => edit('archive-agent')} style={{width:24,minHeight:30,alignItems:'center',justifyContent:'center'}}><Glyph name="archive" size={14} color={c.foregroundMuted} /></FeedbackPressable>
       <FeedbackPressable focusRef={more} theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`More actions for ${title}`} accessibilityState={{ expanded:!!anchor, disabled:busy }} disabled={busy} onPress={open} onLongPress={open} style={{ width:24, minHeight:30, alignItems:'center', justifyContent:'center' }}><Glyph name="moreVertical" size={13} color={c.foregroundMuted} /></FeedbackPressable>
     </View>}>
-      <View style={{ flex:1, minWidth:0 }}>{children(open)}</View>
+      <View style={{ flex:1, minWidth:0 }}>{children(open, workspace?.labels ?? [])}</View>
     </ActionRow>
     <ContextMenu anchor={anchor} close={() => setAnchor(null)} actions={actions} view={view} />
     {error && !dialog && <Text accessibilityRole="alert" style={{color:c.statusDanger,fontSize:11,padding:8}}>{error}</Text>}
-    <ActionDialog view={view} busy={busy} close={close} title={dialog === 'rename-agent' ? t('Rename conversation') : dialog === 'rename' ? t('Rename workspace') : dialog === 'labels' ? t('Workspace labels') : dialog === 'archive-workspace' ? t('Archive workspace?') : dialog === 'delete-agent' ? t('Delete conversation permanently?') : t('Archive conversation?')} open={dialog !== null}>
-        {dialog === 'rename-agent' || dialog === 'rename' || dialog === 'labels' ? <>
+    <ActionDialog view={view} busy={busy} close={close} initialFocus={editingName ? nameInput : undefined} title={dialog === 'rename-agent' ? t('Rename conversation') : dialog === 'rename' ? t('Rename workspace') : dialog === 'labels' ? t('Workspace labels') : dialog === 'archive-workspace' ? t('Archive workspace?') : dialog === 'delete-agent' ? t('Delete conversation permanently?') : t('Archive conversation?')} open={dialog !== null}>
+        {editingName ? <>
           {dialog === 'labels' && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{workspace?.labels.map(label => <FeedbackPressable key={label} theme={view.theme} disabled={busy} accessibilityLabel={`Remove label ${label}`} onPress={() => { void run(async () => { await workspaceHandle().setLabel(label,{assigned:false}); }); }} style={{padding:8,backgroundColor:c.surface1}}><Text style={{color:c.foreground,fontSize:12}}>{label} ×</Text></FeedbackPressable>)}</View>}
-          <TextInput accessibilityLabel={dialog === 'rename-agent' ? 'Conversation name' : dialog === 'rename' ? 'Workspace name' : 'New workspace label'} autoFocus value={draft} onChangeText={setDraft} editable={!busy} maxLength={120} onSubmitEditing={submit} placeholder={dialog === 'rename-agent' ? t('Conversation name') : dialog === 'rename' ? t('Default workspace name') : t('Label name')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,backgroundColor:c.surface1,padding:10,borderRadius:5,minHeight:40}} />
+          <TextInput ref={nameInput} selectTextOnFocus accessibilityLabel={dialog === 'rename-agent' ? 'Conversation name' : dialog === 'rename' ? 'Workspace name' : 'New workspace label'} autoFocus={view.layout.platform !== 'web'} value={draft} onChangeText={setDraft} editable={!busy} maxLength={120} onSubmitEditing={submit} placeholder={dialog === 'rename-agent' ? t('Conversation name') : dialog === 'rename' ? t('Default workspace name') : t('Label name')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,backgroundColor:c.surface1,padding:10,borderRadius:5,minHeight:40}} />
         </> : <Text style={{color:c.foreground,fontSize:13}}>{dialog === 'delete-agent' ? t('Permanently delete “{0}” and its conversation history? Running work will stop. This cannot be undone. Workspace files and other conversations stay unchanged.', title) : dialog === 'archive-workspace' ? t('Archive “{0}” and all its conversations? Running work will stop. Files stay on disk.', workspace?.title || workspace?.name || t('Workspace')) : t('Archive “{0}”? Running work will stop. Other conversations in this workspace stay active.', title)}</Text>}
         {dialog === 'rename' && <Text style={{color:c.foregroundMuted,fontSize:11}}>{t('Changes the workspace name. Conversation and project names stay the same.')}</Text>}
         {dialog === 'labels' && <Text style={{color:c.foregroundMuted,fontSize:11}}>{t('Labels apply to the workspace and all its conversations.')}</Text>}

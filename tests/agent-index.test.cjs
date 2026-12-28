@@ -76,6 +76,22 @@ function makeAgent(overrides = {}) {
   };
 }
 
+test('opening an idle chat does not temporarily add it to In progress or reorder its siblings',()=>{
+  const chat=makeAgent({id:'same'}), other=makeAgent({id:'same',hostId:'remote'});
+  const before=indexOf([chat,other]);
+  const starting=indexOf([{...chat,status:'initializing'},{...other,status:'running'}]);
+  const shown=conv.stabilizeOpeningChat(starting,before,chat.ref.key);
+  assert.equal(shown.byKey.get(chat.ref.key).status,'idle');
+  assert.deepEqual(conv.queryActiveAgents(shown,conv.defaultConversationOptions),[other.ref]);
+  assert.equal(starting.byKey.get(chat.ref.key).status,'initializing');
+  assert.equal(conv.stabilizeOpeningChat(starting,before,undefined),starting);
+  assert.equal(conv.stabilizeOpeningChat(starting,indexOf([other]),chat.ref.key),starting);
+  for (const update of [{status:'running'},{status:'error'},{status:'initializing',requiresAttention:true,attentionReason:'permission'}]) {
+    const live=indexOf([{...chat,...update}]);
+    assert.equal(conv.stabilizeOpeningChat(live,before,chat.ref.key),live);
+  }
+});
+
 function indexOf(snapshots) {
   const project = createCollectionQuery();
   const collector = conv.createAgentIndexCollector();
@@ -166,7 +182,7 @@ test('project branch grouping, counts, time buckets, exclusions, cross-host memb
   assert.equal(branch.bucketOf.get(a4Foreign.ref.key), 'older');
   // Status: a2 is running, a4Foreign is permission, a5Subtask is quietSubtask (ignored), a3 is excluded
   const agg = statusMod.aggregateStates(branch.states);
-  assert.equal(agg.state, 'running');
+  assert.equal(agg.state, 'permission');
   assert.equal(agg.hasUpdates, true);
 
   // Subtasks & alertedParents index
@@ -370,4 +386,47 @@ test('SidebarTabsView makes zero useAgents calls while member picker dialog is c
 
   mod.SidebarTabsView({ view: { theme: { colors: {} }, layout: { compact: false } }, children: () => jsx('Content', {}) });
   assert.equal(agentCalls, 0, 'SidebarTabsView should not call useAgents when member dialog is closed');
+});
+
+const {taskForest, statusGroups} = loadTs('../shared/task-tree.ts');
+
+test('status sections prioritize pending approval even for a running agent and include pinned and child rows exactly once', () => {
+  const root = makeAgent({id:'main',status:'running'});
+  const child = makeAgent({id:'ask',parentAgentKey:root.ref.key,status:'running',requiresAttention:true,attentionReason:'permission'});
+  const rows = [root,child,makeAgent({id:'failure',status:'error'}),makeAgent({id:'read',status:'closed'}),
+    makeAgent({id:'review',requiresAttention:true,attentionReason:'finished'}),makeAgent({id:'waiting'}),makeAgent({id:'helper',background:true})];
+  const index=indexOf(rows);
+  const list=conv.queryTasks(index,{...conv.defaultConversationOptions,pinned:new Set(['local:failure']),parents:new Set([root.ref.key])});
+  const groups=statusGroups(list);
+  assert.deepEqual(groups.map(g=>g.state),['permission','error','updated','running','idle','closed']);
+  assert.deepEqual(groups.map(g=>g.items.map(a=>a.id)),[['ask'],['failure'],['review'],['main'],['waiting'],['read']]);
+  assert.equal(statusMod.conversationState(child),'permission');
+  assert.equal(statusMod.aggregateStates(['running','updated','error','permission']).state,'permission');
+  assert.equal(statusMod.aggregateStates(['running','updated','error']).state,'error');
+  assert.equal(statusMod.aggregateStates(['running','updated']).state,'updated');
+});
+
+test('relations use exact parent keys, keep deep descendants, and never expose filtered ancestors', () => {
+  const root=makeAgent({id:'same',workspaceKey:'one'});
+  const remote=makeAgent({hostId:'remote',id:'same',workspaceKey:'two',parentAgentKey:root.ref.key});
+  const child=makeAgent({id:'leaf',workspaceKey:'three',status:'error',parentAgentKey:remote.ref.key});
+  const index=indexOf([remote,child,root]);
+  const forest=taskForest(conv.queryTasks(index,conv.defaultConversationOptions));
+  assert.equal(forest.families.length,1);
+  assert.equal(forest.families[0].descendants,2);
+  assert.equal(forest.families[0].urgent,'error');
+  assert.equal(forest.families[0].children[0].children[0].agent.id,'leaf');
+  for(const opts of [{members:[{hostId:'local',agentId:'leaf'}]},{workspaceKeys:['three']},{search:'LEAF'},{filter:'errors'}]) {
+    const filtered=taskForest(conv.queryTasks(index,{...conv.defaultConversationOptions,...opts}));
+    assert.deepEqual(filtered.singles.map(n=>n.agent.id),['leaf']);
+    assert.equal(filtered.singles[0].parent,undefined);
+  }
+  assert.deepEqual(conv.queryTasks(index,conv.defaultConversationOptions,'remote').map(a=>a.key),[remote.ref.key]);
+});
+
+test('cycles and vanished parents become finite, non-duplicated branches',()=>{
+  const tree=taskForest([{key:'b',parentAgentKey:'a'},{key:'a',parentAgentKey:'b'},{key:'x',parentAgentKey:'x'},{key:'y',parentAgentKey:'gone'}]);
+  assert.deepEqual(tree.families.map(n=>n.agent.key),['a']);
+  assert.equal(tree.families[0].descendants,1);
+  assert.deepEqual(tree.singles.map(n=>n.agent.key),['x','y']);
 });

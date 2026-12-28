@@ -8,7 +8,7 @@ import { conversationState, aggregateStates, quietSubtask } from '../shared/stat
 import { ConversationDropTarget, type ConversationDestination } from './drag-and-drop';
 import { ConversationViewContext, useConversationView } from './conversation-view';
 import { conversationList, projectOrder, restoreSlots, type RowList, conversationOrder, matchesConversation, defaultConversationOptions, queryProjectBranch, queryTabWorkspaceKeys, queryServerChats, queryHostStates, queryFolderAgents, queryFolderStates, queryExplicitProjectMembers, type AgentIndex, type ConversationOptions, type ProjectGroupEntry } from '../shared/conversations';
-import { ContextMenu, type MenuAction, type MenuPoint } from './context-menu';
+import { ContextMenu, MENU_WIDTH, type MenuAction, type MenuPoint } from './context-menu';
 import { memberRef, memberId, type Group } from '../shared/model';
 import { pickIconImage } from './image-picker';
 import { TextInput } from '@getpaseo/plugin/client/ui';
@@ -58,7 +58,7 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
   const size = view.layout.compact ? 40 : 28;
   const busy = !!tile && ['running', 'initializing', 'connecting'].includes(state || '');
   const showCount = count !== undefined && options.showCounts;
-  const menuBelow = (node: View | null) => node?.measureInWindow((x, y, width, height) => setMenuPoint({ x: x + width - 208, y: y + height + 4 }));
+  const menuBelow = (node: View | null) => node?.measureInWindow((x, y, width, height) => setMenuPoint({ x: x + width - MENU_WIDTH, y: y + height + 4 }));
   const touch = useTouchDrag();
   const folderSource = folderGroup && destination ? { hostId: destination.hostId, groupId: folderGroup.id, ...(folderGroup.projectKey ? { project: folderGroup } : {}) } : undefined;
   const openMenu = () => { if (!isSidebarDragging(rowRef.current)) menuBelow(rowRef.current); };
@@ -73,7 +73,7 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
   const contents = <View style={{ marginLeft: 12, minWidth: 0 }}>{children}</View>;
   const branch = <View ref={markMotionBranch} style={{ minWidth: 0, maxWidth: '100%', marginBottom: 4 }}>
     {destination && destination.groupId === null && !destination.projectKey ? <ConversationDropTarget destination={destination} view={view} activate={() => setOpen(true)}>{branchRow}</ConversationDropTarget> : branchRow}
-    <ContextMenu anchor={menuPoint} close={() => setMenuPoint(null)} view={view} actions={[...menuActions, ...(onEdit ? [{ id: 'appearance', label: t('Name, icon & color…'), onSelect: onEdit }] : []), { id: 'toggle', label: open ? t('Collapse') : t('Expand'), onSelect: () => setOpen(!open) }]} />
+    <ContextMenu anchor={menuPoint} close={() => setMenuPoint(null)} view={view} actions={[...menuActions.filter(action => !action.danger), ...(onEdit ? [{ id: 'appearance', label: t('Name, icon & color…'), onSelect: onEdit }] : []), { id: 'toggle', icon: open ? 'ChevronUp' : 'ChevronDown', separatorBefore: !!(menuActions.length || onEdit), label: open ? t('Collapse') : t('Expand'), onSelect: () => setOpen(!open) }, ...menuActions.filter(action => action.danger)]} />
     {editor}
     <Reveal open={open}>{folderGroup && destination ? <FolderDropTarget hostId={destination.hostId} group={folderGroup} insideOnly view={view} activate={() => setOpen(true)}>{contents}</FolderDropTarget> : contents}</Reveal>
   </View>;
@@ -389,7 +389,7 @@ function FolderBranch({ group, groups, hostId, view, row, folderAction }: { fold
   return <FolderArrival fresh={options.freshFolderId === group.id}><Branch stateKey={`folder:${hostId}:${group.id}`} folderGroup={group} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} destination={{ hostId, groupId: group.id, list }} title={group.name} icon="folder" view={view} hoverAction action={<FolderAdd hostId={hostId} group={group} view={view} />} menuActions={folderAction ? [
     { id: 'rename', label: t('Rename…'), onSelect: () => folderAction(hostId, group, 'rename') },
     ...(!group.parentId ? [{ id: 'child', label: t('New subfolder…'), onSelect: () => folderAction(hostId, group, 'child') }] : []),
-    { id: 'delete', label: t('Delete folder'), danger: true, onSelect: () => folderAction(hostId, group, 'delete') },
+    { id: 'delete', label: t('Delete folder'), danger: true, separatorBefore: true, onSelect: () => folderAction(hostId, group, 'delete') },
   ] : []}>
     {rows.length ? rows.map(agent => row(agent, group.id, hostId, undefined, list)) : <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
     {groups.filter(child => child.parentId === group.id).map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}

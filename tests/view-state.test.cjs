@@ -68,3 +68,12 @@ test('a rejected save reloads so the next change writes with a fresh revision', 
   await wait();
   assert.equal(h.reloads(), 1);
 });
+
+test('mode defaults to organize on old devices and persists without modifying the selected tab',async()=>{
+  const h=harness({open:{'host:a':true},showAll:[],activeTab:'work',titleLines:2});
+  assert.equal(h.render().mode,'organize');
+  h.render().setMode('relations');const api=h.render();await wait();
+  assert.equal(api.mode,'relations');assert.equal(api.activeTab,'work');
+  assert.equal(h.saves.at(-1).values.mode,'relations');
+  assert.equal(h.saves.at(-1).values.open['host:a'],true);
+});

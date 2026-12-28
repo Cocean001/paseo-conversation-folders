@@ -34,7 +34,7 @@ test('button feedback responds to hover and focus but ignores disabled interacti
 
 test('desktop more action appears on row hover or keyboard focus, while compact keeps it visible',()=>{
  let cursor=0;const states=[];const jsx=(type,props)=>({type,props});const result={exports:{}};
- const imports={react:{useEffect(){},useRef(value){return {current:value}},useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Animated:{View:'AnimatedView',Value:class{constructor(value){this.value=value}}},Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
+ const imports={'./layout-context':{},react:{useContext:()=>({cornerRadius:20}),useEffect(){},useRef(value){return {current:value}},useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Animated:{View:'AnimatedView',Value:class{constructor(value){this.value=value}}},Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
  new Function('require','exports',source)(name=>imports[name],result.exports);
  const render=compact=>{cursor=0;return result.exports.ActionRow({compact,children:'label',action:'more'});};
  const opacity=node=>node.props.children[2].props.style.opacity.value;

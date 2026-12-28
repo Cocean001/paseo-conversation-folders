@@ -96,7 +96,7 @@ const FIELD_SEP = '\x1f';
 const JSON_PREFIX = 'J\x1f';
 const EMPTY_BUCKET_MAP: ReadonlyMap<string, AgentTimeBucket> = new Map();
 const defaultLatestFirst = conversationOrder(defaultConversationOptions);
-const stateUrgency = (state: string) => state === 'permission' || state === 'error' ? 0 : state === 'updated' ? 1 : 2;
+const stateUrgency = (state: string) => state === 'permission' ? 0 : state === 'error' ? 1 : state === 'updated' ? 2 : 3;
 
 let cachedMidnightMs = 0;
 let cachedNextMidnightMs = 0;
@@ -122,9 +122,9 @@ function fastTimeBucket(timestamp: string | null | undefined, now = Date.now()):
 }
 
 function computeAgentState(status: string, requiresAttention: boolean, attentionReason: string | null): string {
-  if (status === 'running' || status === 'initializing') return 'running';
-  if (status === 'error' || (requiresAttention && attentionReason === 'error')) return 'error';
   if (requiresAttention && attentionReason === 'permission') return 'permission';
+  if (status === 'error' || (requiresAttention && attentionReason === 'error')) return 'error';
+  if (status === 'running' || status === 'initializing') return 'running';
   if (requiresAttention) return 'updated';
   return status === 'idle' || attentionReason === 'finished' ? 'finished' : 'idle';
 }
@@ -285,6 +285,19 @@ const EMPTY_AGENT_INDEX: AgentIndex = {
   alertedParents: new Set(),
   activeCandidates: [],
 };
+
+// Opening an existing chat can briefly emit initializing while its history loads.
+// Retain only that chat's last settled status and sort timestamp, never the whole index.
+export function stabilizeOpeningChat(live: AgentIndex, previous: AgentIndex, key: string | undefined): AgentIndex {
+  if (!key) return live;
+  const current = live.byKey.get(key);
+  if (current?.status !== 'initializing' || current.requiresAttention) return live;
+  const prior = previous.byKey.get(key);
+  if (!prior || prior.running || prior.requiresAttention || prior.state === 'error') return live;
+  const stable = { ...current, status:prior.status, state:prior.state, running:prior.running,
+    lastActivityAt:prior.lastActivityAt, runningActivityBucket:prior.runningActivityBucket };
+  return buildAgentIndexFromList(live.all.map(agent => agent === current ? stable : agent));
+}
 
 function buildAgentIndexFromList(list: readonly IndexedAgent[]): AgentIndex {
   if (!list.length) return EMPTY_AGENT_INDEX;
@@ -726,6 +739,14 @@ export function queryExplicitProjectMembers(index: AgentIndex, params: {
     if (agent && matchesIndexed(agent, matcher)) return true;
   }
   return false;
+}
+
+
+/** Flat task views include pinned conversations and subtasks once, even when their parent is filtered out. */
+export function queryTasks(index: AgentIndex, options: ConversationOptions, hostId?: string | null) {
+  const matcher = compileMatcher({ ...options, pinned: undefined, parents: undefined });
+  const source = hostId ? index.nonBackgroundByHost.get(hostId) ?? [] : index.nonBackground;
+  return source.filter(agent => matchesIndexed(agent, matcher)).sort(conversationOrder(options));
 }
 
 export function queryActiveAgents(index: AgentIndex, options: ConversationOptions): readonly IndexedAgentRef[] {

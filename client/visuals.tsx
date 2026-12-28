@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LayoutContext } from './layout-context';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, View, Image, Text } from 'react-native';
 import { Icon } from '@getpaseo/plugin/client/ui';
 
@@ -157,7 +158,7 @@ export function BranchIcon({ state, hasUpdates = false, open, icon, image, color
   const busy = !tile && ['running','initializing','connecting'].includes(state || '');
   return <View style={{ width: 16, height: 16, position: 'relative', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
     {busy ? <StatusMark state={state!} theme={theme} loadingColor={loadingColor} loadingEffect={loadingEffect} /> : image ? <BranchImage uri={image} /> : tile ? <View style={{ width: 16, height: 16, borderRadius: 4, backgroundColor: tile.color, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#ffffff', fontSize: 10, lineHeight: 12, fontWeight: '600' }}>{tile.letter}</Text></View> : <Glyph name={icon} color={color || theme.colors.foregroundMuted} />}
-    {!open && hasUpdates && <View accessibilityLabel="Updates in collapsed group" style={{ position: 'absolute', right: -3, bottom: -2, width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.statusSuccess, borderWidth: 1, borderColor: theme.colors.surface0 }} />}
+    {!open && hasUpdates && <View accessibilityLabel="Updates in collapsed group" style={{ position: 'absolute', right: -3, bottom: -2, width: 7, height: 7, borderRadius: 4, backgroundColor: state === 'permission' ? theme.colors.statusWarning : state === 'error' ? theme.colors.statusDanger : theme.colors.statusSuccess, borderWidth: 1, borderColor: theme.colors.surface0 }} />}
   </View>;
 }
 function BranchImage({ uri }: { uri: string }) { return <Image source={{ uri }} style={{ width: 16, height: 16, borderRadius: 3 }} />; }
@@ -168,8 +169,10 @@ export function EntryReveal({ open, height, children }: { open: boolean; height:
   return <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} style={{ overflow: 'hidden', height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), opacity: progress, minWidth: 0 }}><View style={{ minHeight: height, flexShrink: 0 }}>{children}</View></Animated.View>;
 }
 
+const hoverMotion = (globalThis as unknown as {matchMedia?:(query:string)=>{matches:boolean}}).matchMedia?.('(prefers-reduced-motion: reduce)');
+
 /** Local button feedback using the host palette; keeps native press and keyboard behavior. */
-export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOut, onFocus, onBlur, focusRef, hoverBackground, ...props }: import('react-native').PressableProps & { theme: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; focusRef?: import('react').Ref<View>; hoverBackground?: string }) {
+export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOut, onFocus, onBlur, focusRef, hoverBackground, cornerRadius = 5, ...props }: import('react-native').PressableProps & { theme: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; focusRef?: import('react').Ref<View>; hoverBackground?: string; cornerRadius?: number }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const c = theme.colors;
@@ -180,7 +183,8 @@ export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOu
     onBlur={event => { setFocused(false); onBlur?.(event); }}
     style={state => {
       const base = typeof style === 'function' ? style(state) : style;
-      return [base, { borderRadius: 5, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as import('react-native').ViewStyle, !disabled && (hovered || focused || state.pressed) && {
+      return [base, { borderRadius: cornerRadius, ...(Platform.OS === 'web' ? { outlineStyle: 'none',
+        ...(!hoverMotion?.matches && hoverBackground !== 'transparent' ? {transitionProperty:'background-color',transitionDuration:'120ms',transitionTimingFunction:'ease-out'} : {}) } : {}) } as import('react-native').ViewStyle, !disabled && (hovered || focused || state.pressed) && {
         backgroundColor: hoverBackground === 'transparent' ? 'transparent' : state.pressed ? c.surface2 : hoverBackground || c.surface1,
       }, !disabled && focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 1, outlineOffset: -1, outlineColor: c.foregroundMuted } as import('react-native').ViewStyle];
     }} />;
@@ -190,12 +194,13 @@ export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOu
 export function ActionRow({ children, action, idleAction, persistent = false, compact = false, theme, active = false, selected = false, hoverBackground }: { idleAction?: ReactNode; selected?: boolean; hoverBackground?: string; children: ReactNode; action: ReactNode; persistent?: boolean; compact?: boolean; theme?: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; active?: boolean }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const radius = Math.round(useContext(LayoutContext).cornerRadius * 0.7);
   const visible = compact || Platform.OS !== 'web' || hovered || focused || persistent;
   // The sidebar itself is painted surface2, so rows highlight with the border tone: full when selected, lighter on hover.
   const highlight = useMotion(active || selected ? 1 : hovered || focused ? 0.55 : 0);
   const actionOpacity = useMotion(visible ? 1 : 0);
-  return <View onPointerEnter={event => { if (event.nativeEvent.pointerType !== 'touch') setHovered(true); }} onPointerLeave={() => setHovered(false)} {...(Platform.OS === 'web' ? { onFocus: (event: import('react-native').FocusEvent) => { const target = event.target as unknown as { matches?: (selector: string) => boolean }; setFocused(!!target?.matches?.(':focus-visible')); }, onBlur: (event: import('react-native').BlurEvent) => { const browserEvent = event as unknown as { currentTarget: { contains(node: unknown): boolean }; relatedTarget: unknown }; if (!browserEvent.currentTarget.contains(browserEvent.relatedTarget)) setFocused(false); } } : {})} style={{ flexDirection: 'row', alignItems: 'stretch', minWidth: 0, borderRadius: 6, paddingRight: 4, backgroundColor: 'transparent' }}>
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 6, backgroundColor: hoverBackground || theme?.colors.border, opacity: highlight }} />
+  return <View onPointerEnter={event => { if (event.nativeEvent.pointerType !== 'touch') setHovered(true); }} onPointerLeave={() => setHovered(false)} {...(Platform.OS === 'web' ? { onFocus: (event: import('react-native').FocusEvent) => { const target = event.target as unknown as { matches?: (selector: string) => boolean }; setFocused(!!target?.matches?.(':focus-visible')); }, onBlur: (event: import('react-native').BlurEvent) => { const browserEvent = event as unknown as { currentTarget: { contains(node: unknown): boolean }; relatedTarget: unknown }; if (!browserEvent.currentTarget.contains(browserEvent.relatedTarget)) setFocused(false); } } : {})} style={{ flexDirection: 'row', alignItems: 'stretch', minWidth: 0, borderRadius: radius, paddingRight: 4, backgroundColor: 'transparent' }}>
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: radius, backgroundColor: hoverBackground || theme?.colors.border, opacity: highlight }} />
     {children}<Animated.View pointerEvents={visible ? 'auto' : 'none'} style={{ opacity: idleAction ? 1 : actionOpacity, justifyContent: 'center', alignSelf: 'stretch' }}>{idleAction ? <View style={{ justifyContent: 'center' }}>
       <Animated.View pointerEvents={visible ? 'auto' : 'none'} style={{ opacity: actionOpacity }}>{action}</Animated.View>
       <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, alignItems: 'flex-end', opacity: actionOpacity.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}>{idleAction}</Animated.View>

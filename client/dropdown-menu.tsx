@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LayoutContext } from './layout-context';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { FeedbackPressable, Glyph, useMotion } from './visuals';
@@ -34,6 +35,7 @@ export function DropdownMenu({ anchor, items, close, view, busy = false, error, 
   const [submenu, setSubmenu] = useState<string | null>(null);
   const rootRefs = useRef<Array<View | null>>([]);
   const subRefs = useRef<Array<View | null>>([]);
+  const { cornerRadius } = useContext(LayoutContext);
   const activeIndex = useRef(0);
   const restore = useRef<{ focus?(): void } | null>(null);
   const progress = useMotion(anchor ? 1 : 0);
@@ -77,11 +79,11 @@ export function DropdownMenu({ anchor, items, close, view, busy = false, error, 
     const direction = event.key === 'ArrowUp' || event.key === 'End' ? -1 : 1;
     for (let i = 0; i < entries.length; i++) { next = (next + direction + entries.length) % entries.length; if (!entries[next].disabled && !entries[next].content) { activeIndex.current = next; refs[next]?.focus(); break; } }
   }
-  const panel = { backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 4, shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 10, elevation: 5 };
+  const panel = { backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, borderRadius: cornerRadius, padding: 4, shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 10, elevation: 5 };
   function rows(entries: readonly DropdownItem[], child: boolean) {
     return entries.map((item, index) => <View key={item.id}>
       {item.separatorBefore && <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4, marginHorizontal: -4 }} />}
-      {item.content ? <View style={{ minHeight: item.height, paddingHorizontal: 10 }}>{item.content}</View> : <FeedbackPressable theme={view.theme} hoverBackground={c.surface2} focusRef={node => { (child ? subRefs.current : rootRefs.current)[index] = node; }}
+      {item.content ? <View style={{ minHeight: item.height, paddingHorizontal: 10 }}>{item.content}</View> : <FeedbackPressable theme={view.theme} cornerRadius={Math.max(0,cornerRadius-5)} hoverBackground={c.surface2} focusRef={node => { (child ? subRefs.current : rootRefs.current)[index] = node; }}
         accessibilityRole="menuitem" accessibilityLabel={item.label} accessibilityState={{ disabled: busy || item.disabled, ...(item.checked === undefined ? {} : { checked: item.checked }) }} disabled={busy || item.disabled}
         onFocus={() => { activeIndex.current = index; }}
         onHoverIn={() => { if (!child && !compact && !busy) { if (item.items) setSubmenu(item.id); else setSubmenu(null); } }}
@@ -103,7 +105,7 @@ export function DropdownMenu({ anchor, items, close, view, busy = false, error, 
         <ScrollView keyboardShouldPersistTaps="handled">
           {(!compact || !submenu) && header}
           {compact && submenu ? <>
-            <FeedbackPressable theme={view.theme} onPress={() => { setSubmenu(null); activeIndex.current = parentIndex; rootRefs.current[parentIndex]?.focus(); }} accessibilityLabel="Back to view options" style={{ minHeight: rowHeight, paddingHorizontal: 10, justifyContent: 'center' }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>‹ {parent?.label}</Text></FeedbackPressable>
+            <FeedbackPressable theme={view.theme} cornerRadius={Math.max(0,cornerRadius-5)} onPress={() => { setSubmenu(null); activeIndex.current = parentIndex; rootRefs.current[parentIndex]?.focus(); }} accessibilityLabel="Back to view options" style={{ minHeight: rowHeight, paddingHorizontal: 10, justifyContent: 'center' }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>‹ {parent?.label}</Text></FeedbackPressable>
             {rows(childItems, true)}
           </> : rows(items, false)}
           {busy && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 11, padding: 8 }}>{t('Saving…')}</Text>}

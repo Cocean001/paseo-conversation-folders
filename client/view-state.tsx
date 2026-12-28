@@ -2,9 +2,12 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useSettings } from '@getpaseo/plugin/client';
 import { viewState } from '../shared/settings';
 
-type State = { open: Record<string, boolean>; showAll: string[]; activeTab: string | null; titleLines: number | null };
-const empty: State = { open: {}, showAll: [], activeTab: null, titleLines: null };
+export type SidebarMode = 'organize' | 'status' | 'relations';
+type State = { mode: SidebarMode; open: Record<string, boolean>; showAll: string[]; activeTab: string | null; titleLines: number | null };
+const empty: State = { mode: 'organize', open: {}, showAll: [], activeTab: null, titleLines: null };
 interface ViewApi {
+  mode: SidebarMode;
+  setMode(mode: SidebarMode): void;
   isOpen(key: string, fallback: boolean): boolean;
   setOpen(key: string, open: boolean): void;
   register(key: string, fallback: boolean): () => void;
@@ -54,6 +57,8 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
         register,
         showAll: key => current.showAll.includes(key),
         setShowAll: (key, show) => update(value => ({ ...value, showAll: show ? [...new Set([...value.showAll, key])] : value.showAll.filter(item => item !== key) })),
+        mode: current.mode ?? 'organize',
+        setMode: mode => update(value => ({ ...value, mode })),
         activeTab: current.activeTab,
         setActiveTab: id => update(value => ({ ...value, activeTab: id })),
         titleLines: current.titleLines,

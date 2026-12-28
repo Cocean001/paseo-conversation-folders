@@ -9,11 +9,25 @@ function harness(snapshots = [], layout = { compact: false, platform: 'web' }) {
   const extra = { status: 'ready', values: { hosts: {} }, revision: '1', async save(next) { this.values = next; return true; } };
   const pins = { status: 'ready', values: { items: [] }, revision: 'p1', async save(next) { this.values = next; return true; } };
   const prefs = { status: 'ready', values: { grouping: 'manual', showServer: false, showTabs: true, tabStyle: 'full', showCounts: true, multilineTitles: false }, revision: '1', async save(next) { this.values = next; return true; } };
+  const bar = {status:'ready', values:{aliases:{},order:[],pinned:[]}, revision:'s1',async save(next){this.values=next;return true;}};
   const readHost = async () => ({ hostId: 'local' });
   const jsx = (type, props) => ({ type, props: props || {} });
-  const react = { useState(initial) { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }]; }, useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; }, useEffect(fn) { const i = cursor++; if (!(i in states)) { states[i] = true; effects.push(fn); } } };
+  const react = { useContext: () => ({ spacing: 0, fontSize: 14, followActive: false }), useState(initial) { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }]; }, useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; }, useEffect(fn) { const i = cursor++; if (!(i in states)) { states[i] = true; effects.push(fn); } } };
   const sharedModule = { exports: {} }; new Function('exports', ts.transpileModule(fs.readFileSync(require.resolve('../shared/conversations.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(sharedModule.exports);
-  const imports = { './i18n':{t:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>String(a[i])),timeLabel:s=>s,useAppLanguage(){}},'./view-state':(()=>{const open=new Map();let collapsed=false,before=new Map();const api={isOpen:(k,f)=>open.has(k)?open.get(k):f,setOpen:(k,v)=>open.set(k,v),register:()=>()=>{},showAll:()=>false,setShowAll(){},activeTab:null,setActiveTab(){},titleLines:null,setTitleLines(n){api.titleLines=n},get collapsed(){return collapsed},toggleCollapseAll(extra=[]){if(collapsed){open.clear();before.forEach((v,k)=>open.set(k,v))}else{before=new Map(open);extra.forEach(k=>open.set(k,false))}collapsed=!collapsed}};return{ViewStateProvider:'ViewStateProvider',useViewState:()=>api,useBranchOpen:(k,f=true)=>[api.isOpen(k,f),v=>api.setOpen(k,v)]}})(),'../shared/identity':{projectTile:()=>({color:'#368080',letter:'P'})}, '../shared/folder-picker': (()=>{const m={exports:{}};const code=ts.transpileModule(fs.readFileSync(require.resolve('../shared/folder-picker.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;new Function('exports','require',code)(m.exports,()=>{const model={exports:{}};new Function('exports',ts.transpileModule(fs.readFileSync(require.resolve('../shared/model.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)(model.exports);return model.exports;});return m.exports;})(), './folder-add':{FolderAdd:'FolderAdd'}, './folder-drag': {FolderDragProvider:'FolderDragProvider',DragFolderRow:'DragFolderRow',FolderDropTarget:'FolderDropTarget'}, './conversation-view':{ConversationViewContext:{Provider:'Provider'}}, './sidebar-tabs':{SidebarTabsView:'SidebarTabsView'}, './conversation-actions': {ConversationActions:'ConversationActions'}, './touch-drag': {TouchDragProvider:'TouchDragProvider', TouchScrollView:'ScrollView', useTouchDrag:()=>null}, './steady': {SteadyProvider:'SteadyProvider', useSteadyList:l=>l}, './pins': {PinsContext:{Provider:'PinsProvider'}, pinKey:(h,a)=>h+':'+a}, './web': {touchMenu:v=>v.layout.platform!=='web'||v.layout.compact}, '../shared/status': {quietSubtask:()=>false,conversationState:()=> 'idle',aggregateStates:()=>({state:'idle',hasUpdates:false})}, '../shared/activity': { activityTime: () => 'now' }, '../shared/conversations': sharedModule.exports, './drag-and-drop': { ConversationDragProvider: 'ConversationDragProvider', ConversationDropTarget: 'ConversationDropTarget', DragConversationRow: 'DragConversationRow' }, './dropdown-menu': { DropdownMenu: 'DropdownMenu' }, './visuals': { loadingEffects: ['spinner','orbit','pulse','dots','bars'].map(id=>({id,label:id})), LoadingMark:'LoadingMark', FeedbackPressable: 'Pressable', Glyph: 'Glyph', StatusMark: 'StatusMark', EntryReveal: 'EntryReveal', Reveal: 'Reveal', Disclosure: 'Disclosure', Transition: 'Transition' }, './automatic-tree': { AutomaticTree: 'AutomaticTree', ProjectFolder:'ProjectFolder' }, react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: 'Pressable' }, '@getpaseo/plugin/client/ui': { Icon: 'Icon', Modal: Object.assign(() => {}, { Content: 'ModalContent' }), SettingsSection: 'SettingsSection', SettingsSelect: 'SettingsSelect', SettingsSwitch: 'SettingsSwitch', SettingsAction: 'SettingsAction' }, '@getpaseo/plugin/client': { useSettings: d => d === 'preferences' ? prefs : d === 'owner' ? owner : d === 'pins' ? pins : extra, useRpc: () => readHost, useHosts: () => [{ serverId: 'local', label: '本机', status: 'online' }, { serverId: 'remote', label: '远端', status: 'online' }], useAgents: q => { if (q?.hosts) query = q; const rows=snapshots.filter(agent=>(!q?.hosts||q.hosts.includes(agent.hostId))&&(!q?.where||q.where(agent))); if(q?.groupBy){const buckets=new Map();for(const agent of rows){const key=q.groupBy(agent);if(!buckets.has(key))buckets.set(key,{key,items:[]});buckets.get(key).items.push(agent)}return [...buckets.values()]}return rows.map(agent=>({kind:'agent',hostId:agent.hostId,id:agent.id,key:agent.hostId+':'+agent.id})); }, useWorkspaces: q => { const rows = [{ ref: {key:'w-local',hostId:'local'}, project:{key:'p-local'},projectDisplayName:'Local project',labels:['work'],background:false },{ref:{key:'w-remote',hostId:'remote'},project:{key:'p-remote'},projectDisplayName:'Remote project',labels:['personal'],background:true},...extraWorkspaces].filter(row => !q?.where || q.where(row)); if(!q?.groupBy)return rows.map(row=>row.ref); const groups=new Map(); for(const row of rows){const keys=q.groupBy(row); for(const key of Array.isArray(keys)?keys:[keys]){const id=typeof key==='string'?key:key.key; if(!groups.has(id))groups.set(id,{key:id,title:typeof key==='string'?key:key.title,items:[]});groups.get(id).items.push(row.ref)}} return [...groups.values()]; }, useAgent: () => null }, '../shared/settings': { organization: 'owner', hostOrganizations: 'extra', displayPreferences: 'preferences', pinnedConversations: 'pins' }, '../shared/host-context': { hostContext: {} }, '../shared/model': (() => { const mod = { exports: {} }; const source = ts.transpileModule(fs.readFileSync(require.resolve('../shared/model.ts'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText; new Function('exports', source)(mod.exports); return mod.exports; })() };
+  const imports = { './task-views':{TaskViews:'TaskViews'}, './sidebar-layout':{ModeBar:'ModeBar',LayoutEditor:'LayoutEditor',LayoutContext:{Provider:'LayoutProvider'},defaults:{}}, './i18n':{t:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>String(a[i])),timeLabel:s=>s,useAppLanguage(){}},'./view-state':(()=>{const open=new Map();let collapsed=false,before=new Map();const api={mode:'organize',setMode(mode){api.mode=mode},isOpen:(k,f)=>open.has(k)?open.get(k):f,setOpen:(k,v)=>open.set(k,v),register:()=>()=>{},showAll:()=>false,setShowAll(){},activeTab:null,setActiveTab(){},titleLines:null,setTitleLines(n){api.titleLines=n},get collapsed(){return collapsed},toggleCollapseAll(extra=[]){if(collapsed){open.clear();before.forEach((v,k)=>open.set(k,v))}else{before=new Map(open);extra.forEach(k=>open.set(k,false))}collapsed=!collapsed}};return{ViewStateProvider:'ViewStateProvider',useViewState:()=>api,useBranchOpen:(k,f=true)=>[api.isOpen(k,f),v=>api.setOpen(k,v)]}})(),'../shared/identity':{projectTile:()=>({color:'#368080',letter:'P'})}, '../shared/folder-picker': (()=>{const m={exports:{}};const code=ts.transpileModule(fs.readFileSync(require.resolve('../shared/folder-picker.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;new Function('exports','require',code)(m.exports,()=>{const model={exports:{}};new Function('exports',ts.transpileModule(fs.readFileSync(require.resolve('../shared/model.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)(model.exports);return model.exports;});return m.exports;})(), './folder-add':{FolderAdd:'FolderAdd'}, './folder-drag': {FolderDragProvider:'FolderDragProvider',DragFolderRow:'DragFolderRow',FolderDropTarget:'FolderDropTarget'}, './conversation-view':{ConversationViewContext:{Provider:'Provider'}}, './sidebar-tabs':{SidebarTabsView:'SidebarTabsView'}, './conversation-actions': {ConversationActions:'ConversationActions'}, './touch-drag': {TouchDragProvider:'TouchDragProvider', TouchScrollView:'ScrollView', useTouchDrag:()=>null}, './steady': {SteadyProvider:'SteadyProvider', useSteadyList:l=>l}, './pins': {PinsContext:{Provider:'PinsProvider'}, pinKey:(h,a)=>h+':'+a}, './web': {touchMenu:v=>v.layout.platform!=='web'||v.layout.compact}, '../shared/status': {quietSubtask:()=>false,conversationState:()=> 'idle',aggregateStates:()=>({state:'idle',hasUpdates:false})}, '../shared/activity': { activityTime: () => 'now' }, '../shared/conversations': sharedModule.exports, './drag-and-drop': { ConversationDragProvider: 'ConversationDragProvider', ConversationDropTarget: 'ConversationDropTarget', DragConversationRow: 'DragConversationRow' }, './dropdown-menu': { DropdownMenu: 'DropdownMenu' }, './visuals': { loadingEffects: ['spinner','orbit','pulse','dots','bars'].map(id=>({id,label:id})), LoadingMark:'LoadingMark', FeedbackPressable: 'Pressable', Glyph: 'Glyph', StatusMark: 'StatusMark', EntryReveal: 'EntryReveal', Reveal: 'Reveal', Disclosure: 'Disclosure', Transition: 'Transition' }, './automatic-tree': { AutomaticTree: 'AutomaticTree', ProjectFolder:'ProjectFolder' }, react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: 'Pressable' }, '@getpaseo/plugin/client/ui': { Icon: 'Icon', Modal: Object.assign(() => {}, { Content: 'ModalContent' }), SettingsSection: 'SettingsSection', SettingsSelect: 'SettingsSelect', SettingsSwitch: 'SettingsSwitch', SettingsAction: 'SettingsAction' }, '@getpaseo/plugin/client': { useSettings: d => d === 'layout' ? {status:'ready',values:{showStatus:true,showRelations:true}} : d === 'preferences' ? prefs : d === 'owner' ? owner : d === 'pins' ? pins : extra, useRpc: () => readHost, useHosts: () => [{ serverId: 'local', label: '本机', status: 'online' }, { serverId: 'remote', label: '远端', status: 'online' }], useAgents: q => { if (q?.hosts) query = q; const rows=snapshots.filter(agent=>(!q?.hosts||q.hosts.includes(agent.hostId))&&(!q?.where||q.where(agent))); if(q?.groupBy){const buckets=new Map();for(const agent of rows){const key=q.groupBy(agent);if(!buckets.has(key))buckets.set(key,{key,items:[]});buckets.get(key).items.push(agent)}return [...buckets.values()]}return rows.map(agent=>({kind:'agent',hostId:agent.hostId,id:agent.id,key:agent.hostId+':'+agent.id})); }, useWorkspaces: q => { const rows = [{ ref: {key:'w-local',hostId:'local'}, project:{key:'p-local'},projectDisplayName:'Local project',labels:['work'],background:false },{ref:{key:'w-remote',hostId:'remote'},project:{key:'p-remote'},projectDisplayName:'Remote project',labels:['personal'],background:true},...extraWorkspaces].filter(row => !q?.where || q.where(row)); if(!q?.groupBy)return rows.map(row=>row.ref); const groups=new Map(); for(const row of rows){const keys=q.groupBy(row); for(const key of Array.isArray(keys)?keys:[keys]){const id=typeof key==='string'?key:key.key; if(!groups.has(id))groups.set(id,{key:id,title:typeof key==='string'?key:key.title,items:[]});groups.get(id).items.push(row.ref)}} return [...groups.values()]; }, useAgent: ref => snapshots.find(a=>a.id===ref.id && a.hostId===ref.hostId) ?? null }, '../shared/settings': { organization: 'owner', hostOrganizations: 'extra', displayPreferences: 'preferences', pinnedConversations: 'pins', sidebarLayout:'layout' }, '../shared/host-context': { hostContext: {} }, '../shared/model': (() => { const mod = { exports: {} }; const source = ts.transpileModule(fs.readFileSync(require.resolve('../shared/model.ts'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText; new Function('exports', source)(mod.exports); return mod.exports; })() };
+  function loadTabs(file,deps) {
+    const out = {};
+    const source = ts.transpileModule(fs.readFileSync(require.resolve(file),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+    new Function('require','exports',source)(name=>deps[name],out);
+    return out;
+  }
+  imports['./menu-trigger']=loadTabs('../client/menu-trigger.ts',{react});
+  imports['./context-menu']={ContextMenu:'ContextMenu'};
+  imports['./server-tabs']=loadTabs('../client/server-tabs.tsx',{
+    ...imports,react:{...react,useMemo:f=>f()},'./context-menu':{ContextMenu:'ContextMenu'},'./action-dialog':{ActionDialog:'ActionDialog'},
+    '@getpaseo/plugin/client':{useSettings:()=>bar},'../shared/settings':{serverTabs:{schema:{parse:()=>bar.values}}},
+    '../shared/server-tabs':loadTabs('../shared/server-tabs.ts',{}),
+  });
   const code = ts.transpileModule(fs.readFileSync(require.resolve('../client/sidebar.tsx'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const mod = { exports: {} }; new Function('require', 'exports', 'setInterval', code)(name => { assert.ok(name in imports, name); return imports[name]; }, mod.exports, () => 0);
   function render() { cursor = 0; tree = mod.exports.FolderSidebar({ theme: { colors: {} }, layout, active: { agent: null, workspace: null }, navigation: {} }); }
@@ -21,8 +35,81 @@ function harness(snapshots = [], layout = { compact: false, platform: 'web' }) {
   function find(label) { return walk(tree).find(n => n.props.accessibilityLabel === label); }
   function press(label) { assert.ok(find(label), label); find(label).props.onPress(); render(); }
   render(); for (const fn of effects) fn();
-  return { render, find, press, owner, extra, prefs, pins, nodes: () => walk(tree), query: () => query };
+  return { render, find, press, owner, extra, prefs, pins, bar, nodes: () => walk(tree), query: () => query };
 }
+function serverMenu(h,label,gesture='right') {
+  const tab=h.find(label).props;
+  tab.focusRef({measureInWindow:cb=>cb(32,50,80,32)});
+  let prevented=false;
+  const event={preventDefault(){prevented=true;},stopPropagation(){}};
+  if (gesture==='hold') {
+    tab.onTouchStart(); tab.onLongPress(); tab.onTouchEndCapture(event);
+  } else if (gesture==='keyboard') tab.onKeyDown({...event,key:'F10',shiftKey:true});
+  else tab.onContextMenu(event);
+  assert.equal(prevented,true);
+  h.render();
+  const menu=h.nodes().find(n=>n.type==='ContextMenu').props;
+  assert.deepEqual(menu.anchor,{x:32,y:85,above:47});
+  return {actions:menu.actions,select(id){
+    const action=menu.actions.find(item=>item.id===id);
+    assert.ok(action && !action.disabled,id); if(!action.submenu) menu.close(); action.onSelect(); h.render();
+  }};
+}
+
+test('right-click renames a server by ID without changing the selected host or folder data',async()=>{
+  const h=harness(); await new Promise(r=>setImmediate(r)); h.render();
+  const original=JSON.stringify([h.owner.values,h.extra.values]);
+  serverMenu(h,'Select host 远端').select('rename');
+  const edit=value=>{h.find('Display name').props.onChangeText(value);h.render();};
+  edit('本机'); h.find('Display name').props.onSubmitEditing();
+  assert.deepEqual(h.bar.values.aliases,{});
+  edit('  编译机  ');h.find('Display name').props.onSubmitEditing();
+  await new Promise(r=>setImmediate(r));h.render();
+  assert.deepEqual(h.bar.values.aliases,{remote:'编译机'});
+  assert.deepEqual(h.query().hosts,['local']);
+  assert.equal(JSON.stringify([h.owner.values,h.extra.values]),original);
+  h.press('Select host 编译机');assert.deepEqual(h.query().hosts,['remote']);
+  serverMenu(h,'Select host 编译机','keyboard').select('restore');
+  assert.ok(h.find('Select host 远端'));assert.deepEqual(h.bar.values.aliases,{});
+});
+
+test('touch menu suppresses release click; pinning and moving preserve absent server slots',async()=>{
+  const h=harness(); const flush=async()=>{await new Promise(r=>setImmediate(r));h.render();};
+  h.bar.values.order=['local','absent','remote']; await flush();
+  serverMenu(h,'Select host 远端','hold').select('left'); await flush();
+  assert.deepEqual(h.bar.values.order,['remote','absent','local']);
+  serverMenu(h,'Select host 本机').select('pin'); await flush();
+  assert.deepEqual(h.bar.values.pinned,['local']);
+  const menu=serverMenu(h,'Select host 远端');
+  assert.ok(!menu.actions.some(a=>['left','right','counts','reset'].includes(a.id)));
+  menu.select('display');
+  const display=h.nodes().find(n=>n.type==='ContextMenu').props;
+  assert.equal(display.heading.title,'Tab bar settings');
+  display.actions.find(a=>a.id==='reset').onSelect(); display.close(); await flush();
+  assert.deepEqual(h.bar.values,{pinned:[],order:[],aliases:{}});
+  assert.deepEqual(h.query().hosts,['local']);
+});
+
+test('compact server dropdown identifies the target and Back restores its own actions',async()=>{
+  const h=harness();h.prefs.values.tabStyle='number';await new Promise(r=>setImmediate(r));h.render();
+  const current=()=>h.nodes().find(n=>n.type==='ContextMenu').props;
+  const menu=serverMenu(h,'Select host 远端');
+  assert.equal(current().heading.title,'远端');assert.equal(current().heading.detail,'0 chats');
+  assert.deepEqual(menu.actions.map(a=>a.id),['rename','pin','left','display']);
+  menu.select('display');assert.equal(current().actions.some(a=>a.id==='rename'),false);
+  current().back.onPress();h.render();assert.equal(current().heading.title,'远端');
+  assert.deepEqual(h.query().hosts,['local']);
+});
+
+test('All hosts has display actions but no rename, and does not select all on right-click',async()=>{
+  const h=harness();h.prefs.values.grouping='server';await new Promise(r=>setImmediate(r));h.render();
+  h.press('Select host 远端');const menu=serverMenu(h,'All hosts');
+  assert.ok(!menu.actions.some(a=>a.id==='rename'));
+  menu.select('compact');await new Promise(r=>setImmediate(r));h.render();
+  assert.equal(h.prefs.values.tabStyle,'compact');
+  assert.equal(h.find('Select host 远端').props['aria-selected'],true);
+});
+
 test('multiple configured hosts no longer block sidebar; original groups preserved', async () => { const h = harness(); await new Promise(r => setImmediate(r)); h.render(); assert.ok(h.find('Folder 原有分组')); assert.deepEqual(h.query().hosts, ['local']); assert.ok(h.find('Select host 远端')); });
 test('switch hosts isolates queries and folder writes; returning restores local groups', async () => { const h = harness(); await new Promise(r => setImmediate(r)); h.render(); h.press('Select host 远端'); assert.deepEqual(h.query().hosts, ['remote']); assert.equal(h.find('Folder 原有分组'), undefined); h.press('New folder'); h.find('Folder name').props.onChangeText('远端分组'); h.render(); h.press('Create'); await new Promise(r => setImmediate(r)); h.render(); assert.equal(h.extra.values.hosts.remote.groups[0].name, '远端分组'); assert.equal(h.owner.values.groups[0].name, '原有分组'); h.press('Select host 本机'); assert.ok(h.find('Folder 原有分组')); assert.equal(h.find('Folder 远端分组'), undefined); });
 test('folder menu supports rename and safe deletion while preserving host separation', async () => {
@@ -113,6 +200,20 @@ test('project, label and background workspace filters intersect and clear restor
  items().find(i=>i.id==='labels').items.find(i=>i.id==='work').onSelect();h.render();assert.equal(h.query().where({workspace:{key:'w-remote'},title:'test'}),false);
  items().find(i=>i.id==='clear').onSelect();await new Promise(r=>setImmediate(r));h.render();assert.equal(h.query().where({workspace:{key:'w-remote'},title:'test'}),true);
  items().find(i=>i.id==='background').onSelect();await new Promise(r=>setImmediate(r));h.render();assert.equal(h.prefs.values.showBackground,false);assert.equal(h.query().where({workspace:{key:'w-remote'},title:'test'}),false);assert.equal(h.query().where({workspace:{key:'w-local'},title:'test'}),true);
+});
+
+test('removing the last matching label does not strand the sidebar behind an invisible filter',async()=>{
+ const extra={ref:{key:'temp',hostId:'local'},project:{key:'p-local'},labels:['temporary'],background:false};
+ extraWorkspaces=[extra];
+ try {
+  const h=harness();await new Promise(r=>setImmediate(r));h.render();
+  const items=()=>h.nodes().find(n=>n.type==='DropdownMenu').props.items;
+  const sample={workspace:{key:'w-local'},title:'test',status:'idle'};
+  items().find(i=>i.id==='labels').items.find(i=>i.id==='temporary').onSelect();h.render();
+  assert.equal(h.query().where(sample),false);
+  extra.labels=[];h.render();assert.equal(h.query().where(sample),true);
+  assert.equal(items().find(i=>i.id==='labels').value,undefined);
+ } finally {extraWorkspaces=[];}
 });
 
 test('drop into automatic project creates display membership and accepts another host',async()=>{
@@ -356,4 +457,76 @@ test('switching hosts during a manual move keeps the selected chat even when IDs
   h.press('Folder Remote');
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.owner.values.assignments, [{ hostId: 'local', agentId: 'chat', folderHostId: 'remote', groupId: 'r' }]);
+});
+
+test('In progress heading opens a separate context menu without toggling the branch',async()=>{
+  const h=harness([{...localChat(),status:'running'}]);
+  await new Promise(resolve=>setImmediate(resolve));
+  const render=()=>{
+    h.render();
+    const section=h.nodes().find(n=>n.type?.name==='ActiveSection');
+    const heading=section.type(section.props).props.children[0];
+    return heading.type(heading.props).props.children;
+  };
+  const [button,closed]=render();
+  assert.equal(button.props.accessibilityLabel,'In progress · 1');
+  assert.equal(closed,null);
+  button.props.focusRef({measureInWindow:fn=>fn(8,140,300,28)});
+  let prevented=false,stopped=false;
+  button.props.onContextMenu({preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});
+  const [after,menu]=render();
+  assert.ok(prevented&&stopped);
+  assert.equal(after.props.accessibilityState.expanded,button.props.accessibilityState.expanded);
+  assert.deepEqual(menu.props.anchor,{x:8,y:171,above:137});
+  assert.deepEqual(menu.props.actions.map(a=>a.id),['toggle','status','settings']);
+  menu.props.close();menu.props.actions[1].onSelect();h.render();
+  assert.equal(h.nodes().find(n=>n.type==='TaskViews').props.mode,'status');
+});
+
+test('task views do not change grouping or ordering and make all hosts selectable in manual mode',async()=>{
+  const h=harness();await new Promise(resolve=>setImmediate(resolve));h.render();
+  const before=JSON.stringify([h.owner.values,h.extra.values,h.prefs.values]);
+  const bar=()=>h.nodes().find(n=>n.type==='ModeBar').props;
+  bar().change('status');h.render();
+  const task=()=>h.nodes().find(n=>n.type==='TaskViews');
+  assert.equal(task().props.mode,'status');assert.ok(h.find('All hosts'));
+  h.press('Select host 远端');assert.equal(task().props.hostId,'remote');
+  bar().change('relations');h.render();assert.equal(task().props.mode,'relations');
+  h.press('All hosts');bar().change('organize');h.render();assert.equal(task(),undefined);
+  assert.equal(JSON.stringify([h.owner.values,h.extra.values,h.prefs.values]),before);
+});
+
+test('sidebar shows workspace tags even without a server line and preserves room for the server and count',async()=>{
+ const h=harness([localChat()]);await new Promise(r=>setImmediate(r));h.render();
+ const row=h.nodes().find(n=>n.type?.name==='ConversationRow');
+ function metadata(serverLabel,labels){
+  const actions=row.type({...row.props,serverLabel});
+  const body=actions.props.children(()=>{},labels);
+  return body.props.children[0].props.children[1].props.children[1];
+ }
+ assert.equal(metadata(undefined,[]),false);
+ const single=metadata(undefined,['feature']).props.children[1];
+ assert.equal(single.props.children[1].props.children,'feature');
+ const [server,tag]=metadata('Build',['design','a','b']).props.children;
+ assert.equal(server.props.children,'Build');
+ assert.equal(tag.props.accessibilityLabel,'Workspace labels: design, a, b');
+ assert.equal(tag.props.children[1].props.numberOfLines,1);
+ assert.deepEqual(tag.props.children[2].props.children,['+',2]);
+});
+
+test('selected chat leaves the title and server transparent over the full-width action row', async () => {
+  for (const compact of [false, true]) {
+    const h = harness([localChat()], {compact, platform:'web'});
+    await new Promise(resolve => setImmediate(resolve));
+    h.render();
+    const row = h.nodes().find(n => n.type?.name === 'ConversationRow');
+    const view = {...row.props.view, active:{agent:row.props.reference}, theme:{colors:{border:'#334455'}}};
+    const actions = row.type({...row.props, view, selected:true, serverLabel:'Build · SSH'});
+    assert.equal(actions.type, 'ConversationActions');
+    const body = actions.props.children(() => {});
+    assert.equal(body.props.style.backgroundColor ?? 'transparent', 'transparent');
+    const button = body.props.children[0];
+    assert.equal(button.props.accessibilityState.selected, true);
+    assert.equal(button.props.style({pressed:false}).backgroundColor, 'transparent');
+  }
 });

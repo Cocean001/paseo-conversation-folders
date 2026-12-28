@@ -119,7 +119,7 @@ export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps
   ];
   const disabled=saving||settings.status!=='ready';
   return <View style={{flex:1,minWidth:0}}>
-    {state.enabled&&state.tabs.some(tab=>tab.open)&&<View style={{flexDirection:'row',alignItems:'center',gap:2,paddingHorizontal:8,paddingTop:4,minWidth:0}}>
+    {state.enabled&&state.tabs.length>0&&<View style={{flexDirection:'row',alignItems:'center',gap:2,paddingHorizontal:8,paddingTop:4,minWidth:0}}>
       {<ScrollView ref={tabScroll} horizontal accessibilityLabel="Custom tabs" showsHorizontalScrollIndicator={false} style={{flex:1,minWidth:0,flexGrow:1}} contentContainerStyle={{alignItems:'center',gap:2}}>
         <SidebarTabSurface selected={!active} disabled={disabled} view={view}>
           <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="tab" accessibilityLabel="Select tab All" accessibilityState={{selected:!active,disabled}} disabled={disabled} onPress={()=>select('all')} style={{minHeight:view.layout.compact?44:30,paddingHorizontal:10,justifyContent:'center',backgroundColor:'transparent'}}><Text style={{color:!active?c.foreground:c.foregroundMuted,fontSize:12}}>{t('All')}</Text></FeedbackPressable>

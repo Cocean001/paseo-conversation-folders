@@ -34,6 +34,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('new tab uses revision-aware save, activates independently, and closes without deleting content',async()=>{
  const h=harness();await tick();h.render();h.controls().items.find(item=>item.id==='new').onSelect();h.render();h.find('Tab name').props.onChangeText('Research');h.render();h.press('Save tab');await tick();h.render();assert.equal(h.calls.length,1);assert.equal(h.calls[0].revision,'1');assert.equal(h.scope().tab.name,'Research');
  h.press('Close tab Research');await tick();h.render();assert.equal(h.scope(),undefined);assert.equal(h.settings.values.tabs[0].open,false);
+ assert.ok(h.find('Custom tab options'));assert.ok(h.find('New tab'));assert.equal(h.find('Select tab Research'),undefined);
  h.controls().items.find(item=>item.id.startsWith('reopen-')).onSelect();await tick();h.render();assert.equal(h.scope().tab.name,'Research');
 });
 test('save failure preserves tab draft and prevents duplicate submissions',async()=>{

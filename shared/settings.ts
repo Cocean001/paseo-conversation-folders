@@ -1,5 +1,6 @@
 import { defineSettings } from '@getpaseo/plugin';
 import { z } from 'zod';
+import { maxIndent, minIndent } from './relationship-style';
 export const organization = defineSettings({
   id: 'organization', scope: 'host', version: 1,
   schema: z.object({
@@ -54,9 +55,39 @@ export const viewState = defineSettings({
     open: z.record(z.string(), z.boolean()).default({}),
     showAll: z.array(z.string()).default([]),
     activeTab: z.string().nullable().default(null),
+    mode: z.enum(['organize', 'status', 'relations']).default('organize'),
     titleLines: z.number().int().min(1).max(2).nullable().default(null),
   }),
 });
+
+// Presentation only: never write to the host registry or a folder document.
+export const serverTabs = defineSettings({
+  id: 'server-tabs', scope: 'device', version: 1,
+  schema: z.object({
+    aliases: z.record(z.string(), z.string().trim().min(1).max(40)).default({}),
+    order: z.array(z.string()).default([]),
+    pinned: z.array(z.string()).default([]),
+  }),
+});
+export type ServerTabs = z.infer<typeof serverTabs.schema>;
+
+export const sidebarLayout = defineSettings({
+  id: 'sidebar-layout', scope: 'device', version: 1,
+  schema: z.object({
+    showStatus: z.boolean().default(true),
+    showRelations: z.boolean().default(true),
+    followActive: z.boolean().default(true),
+    showContext: z.boolean().default(true),
+    fontSize: z.union([z.literal(13), z.literal(14), z.literal(16)]).default(14),
+    spacing: z.union([z.literal(0), z.literal(4), z.literal(8)]).default(0),
+    cornerRadius: z.number().int().min(0).max(24).default(20),
+    indent: z.number().int().min(minIndent).max(maxIndent).default(18),
+    lineColor: z.enum(['auto','mint','blue','violet','pink','amber']).default('auto'),
+    lines: z.enum(['off', 'muted', 'color']).default('color'),
+    weight: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
+  }),
+});
+export type SidebarLayout = z.infer<typeof sidebarLayout.schema>;
 
 // Conversations pinned to the top, newest pin first. Paseo's own pin is per workspace, and one workspace can hold dozens of conversations.
 export const pinnedConversations = defineSettings({
