@@ -3,7 +3,7 @@
   "name": "FolderKit · Chat Folders",
   "icon": "assets/icon.png",
   "requirements": {
-    "paseo": ">=0.16.0-beta.1 <0.23.0"
+    "paseo": ">=0.16.0-beta.1"
   },
   "description": "Organize agent chats from different servers in sidebar folders.",
   "translations": {

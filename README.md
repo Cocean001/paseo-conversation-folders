@@ -6,7 +6,7 @@ Organize agent chats from different servers in sidebar folders.
 
 ## Install
 
-Requires Paseo `>=0.16.0-beta.1 <0.23.0` on the daemon and clients.
+Requires Paseo 0.16.0 or later.
 
 ```sh
 paseo plugin install https://github.com/Cocean001/paseo-conversation-folders

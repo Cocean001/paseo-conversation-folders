@@ -6,7 +6,7 @@ After installing, go to **Settings** → **Sidebar** → **View** and select **F
 
 ## Requirements
 
-Requires Paseo `>=0.16.0-beta.1 <0.23.0` on the daemon and clients.
+Requires Paseo 0.16.0 or later.
 
 ## Features
 

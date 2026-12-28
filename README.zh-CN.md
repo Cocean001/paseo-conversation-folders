@@ -6,7 +6,7 @@
 
 ## 安装
 
-守护进程和客户端需要 Paseo `>=0.16.0-beta.1 <0.23.0`。
+需要 Paseo 0.16.0 或更高版本。
 
 ```sh
 paseo plugin install https://github.com/Cocean001/paseo-conversation-folders
