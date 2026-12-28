@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Drag chats from different projects and servers into folders, then use tabs to switch between tasks.
+Drag agent chats into conversation folders in the sidebar and find them later with project grouping, custom tabs and filters.
 
 ## Install
 

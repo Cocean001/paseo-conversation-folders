@@ -5,36 +5,42 @@
   "requirements": {
     "paseo": ">=0.16.0-beta.1 <0.23.0"
   },
-  "description": "Drag chats from different projects and servers into folders, then use tabs to switch between tasks.",
+  "description": "Drag agent chats into conversation folders in the sidebar and find them later with project grouping, custom tabs and filters.",
   "translations": {
     "zh-CN": {
       "name": "FolderKit · 对话文件夹",
-      "description": "把不同项目、不同服务器的对话拖进同一个文件夹，用标签页切换任务。",
+      "description": "在侧边栏用聊天文件夹整理 Agent 会话，支持项目分组、跨服务器拖放、自定义标签页和筛选。",
       "media": [
         "assets/screenshots/folderkit.png",
-        "assets/screenshots/sidebar-zh-cn.png",
-        "assets/screenshots/drag-and-drop-zh-cn.gif"
+        "assets/screenshots/folders-zh-cn.png",
+        "assets/screenshots/drag-and-drop-zh-cn.gif",
+        "assets/screenshots/tabs-zh-cn.png",
+        "assets/screenshots/progress-zh-cn.png",
+        "assets/screenshots/subtasks-zh-cn.png",
+        "assets/screenshots/sidebar-zh-cn.png"
+      ]
+    },
+    "zh": {
+      "name": "FolderKit · 对话文件夹",
+      "description": "在侧边栏用聊天文件夹整理 Agent 会话，支持项目分组、跨服务器拖放、自定义标签页和筛选。",
+      "media": [
+        "assets/screenshots/folderkit.png",
+        "assets/screenshots/folders-zh-cn.png",
+        "assets/screenshots/drag-and-drop-zh-cn.gif",
+        "assets/screenshots/tabs-zh-cn.png",
+        "assets/screenshots/progress-zh-cn.png",
+        "assets/screenshots/subtasks-zh-cn.png",
+        "assets/screenshots/sidebar-zh-cn.png"
       ]
     }
   },
   "media": [
     "assets/screenshots/folderkit.png",
-    "assets/screenshots/sidebar-desktop.png",
+    "assets/screenshots/folders-en.png",
     "assets/screenshots/drag-and-drop.gif",
-    "assets/screenshots/sidebar-dark.png",
-    "assets/screenshots/sidebar-phone.png",
-    "assets/screenshots/new-folder-menu.png",
-    "assets/screenshots/new-folder-input.png",
-    "assets/screenshots/picker-current-layout.png",
-    "assets/screenshots/picker-original-sources.png",
-    "assets/screenshots/independent-work-tab.png",
-    "assets/screenshots/independent-design-tab.png",
-    "assets/screenshots/project-appearance.png",
-    "assets/screenshots/icon-picker.png",
-    "assets/screenshots/display-and-loading.png",
-    "assets/screenshots/conversation-actions.png",
-    "assets/screenshots/collapse-all.png",
-    "assets/screenshots/drag-conversation.png",
-    "assets/screenshots/move-result.png"
+    "assets/screenshots/tabs-en.png",
+    "assets/screenshots/progress-en.png",
+    "assets/screenshots/subtasks-en.png",
+    "assets/screenshots/sidebar-desktop.png"
   ]
 }
