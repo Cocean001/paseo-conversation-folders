@@ -27,7 +27,7 @@ Move a chat on your computer and it moves on your phone too. Collapsing a folder
 
 ## Updates
 
-- **0.2.0-beta.5**: On phones, tap the button next to search to switch views. Press and hold a chat, drag it, then release at the insertion line.
+- **0.2.1**: On phones, tap the button next to search to switch views. Press and hold a chat, drag it, then release at the insertion line.
 - **0.2.0-beta.4**: New installs group chats by project and hide server tabs. Added Status and Relations views and fixed a flicker when switching chats.
 - **0.2.0-beta.3**: Renamed the plugin to FolderKit and updated the English and Chinese screenshots and drag demos.
 - **0.2.0-beta.2**: Dragging is smoother. Moving one chat keeps the others in order.
