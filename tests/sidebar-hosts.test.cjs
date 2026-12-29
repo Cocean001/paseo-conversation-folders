@@ -24,13 +24,13 @@ function harness(snapshots = [], layout = { compact: false, platform: 'web' }, f
   imports['./menu-trigger']=loadTabs('../client/menu-trigger.ts',{react});
   imports['./context-menu']={ContextMenu:'ContextMenu'};
   imports['./server-tabs']=loadTabs('../client/server-tabs.tsx',{
-    ...imports,react:{...react,useMemo:f=>f()},'./context-menu':{ContextMenu:'ContextMenu'},'./action-dialog':{ActionDialog:'ActionDialog'},
+    ...imports,react:{...react,useMemo:f=>f()},'./context-menu':{ContextMenu:'ContextMenu'},'./layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},
     '@getpaseo/plugin/client':{useSettings:()=>bar},'../shared/settings':{serverTabs:{schema:{parse:()=>bar.values}}},
     '../shared/server-tabs':loadTabs('../shared/server-tabs.ts',{}),
   });
   const code = ts.transpileModule(fs.readFileSync(require.resolve('../client/sidebar.tsx'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const mod = { exports: {} }; new Function('require', 'exports', 'setInterval', code)(name => { assert.ok(name in imports, name); return imports[name]; }, mod.exports, () => 0);
-  function render() { cursor = 0; tree = mod.exports.FolderSidebar({ theme: { colors: {} }, layout, active: { agent: null, workspace: null }, navigation: {} }); }
+  function render() { cursor = 0; tree = mod.exports.FolderSidebar({ layoutSettings:imports['@getpaseo/plugin/client'].useSettings('layout'), theme: { colors: {} }, layout, active: { agent: null, workspace: null }, navigation: {} }); }
   function walk(node, out = []) { if (Array.isArray(node)) node.forEach(n => walk(n, out)); else if (node && typeof node === 'object') { out.push(node); walk(node.props.children, out); if (node.type === 'DropdownMenu') walk(node.props.header, out); } return out; }
   function find(label) { return walk(tree).find(n => n.props.accessibilityLabel === label); }
   function press(label) { assert.ok(find(label), label); find(label).props.onPress(); render(); }
@@ -490,6 +490,52 @@ test('In progress heading opens a separate context menu without toggling the bra
   assert.deepEqual(menu.props.actions.map(a=>a.id),['toggle','status','settings']);
   menu.props.close();menu.props.actions[1].onSelect();h.render();
   assert.equal(h.nodes().find(n=>n.type==='TaskViews').props.mode,'status');
+});
+
+test('touch search reaches collapsed chats, hides empty folders and keeps the previous layout',async()=>{
+ const h=harness([localChat(),{...localChat(),hostId:'remote',workspace:{key:'w-remote'}}],{compact:true,platform:'android'});
+ await new Promise(resolve=>setImmediate(resolve));h.owner.values.groups[0].agentIds=['chat'];h.render();
+ const input=()=>h.find('Search conversations…').props;
+ const rows=()=>h.nodes().filter(n=>n.type?.name==='ConversationRow').map(n=>n.props.reference.hostId);
+ assert.equal(input().placeholder,'Search…');assert.equal(h.find('Folder 原有分组').props.accessibilityState.expanded,false);
+ input().onChangeText('review');h.render();assert.deepEqual(rows(),['local']);
+ assert.equal(h.find('Folder 原有分组'),undefined);assert.equal(h.find('New folder'),undefined);
+ h.press('Select host 远端');assert.deepEqual(rows(),['remote']);
+ input().onChangeText('no-match-123');h.render();assert.deepEqual(rows(),[]);
+ assert.ok(h.nodes().some(n=>n.props.children==='No matching conversations'));
+ h.press('Clear search');assert.ok(h.find('New folder'));h.press('Select host 本机');
+ assert.equal(h.find('Folder 原有分组').props.accessibilityState.expanded,false);
+});
+
+test('touch search respects cross-server placement and includes the same IDs only once',async()=>{
+ const h=harness([localChat(),{...localChat(),hostId:'remote',workspace:{key:'w-remote'}}],{compact:true,platform:'web'});
+ await new Promise(resolve=>setImmediate(resolve));h.prefs.values.grouping='project';
+ h.owner.values.assignments=[{hostId:'remote',agentId:'chat',folderHostId:'local',groupId:'local-folder'}];h.render();
+ h.find('Search conversations…').props.onChangeText('Review');h.render();
+ const rows=()=>h.nodes().filter(n=>n.type?.name==='ConversationRow').map(n=>n.props.reference.hostId).sort();
+ assert.deepEqual(rows(),['local','remote']);h.press('Select host 本机');assert.deepEqual(rows(),['local','remote']);
+ h.press('Select host 远端');assert.deepEqual(rows(),[]);h.press('Clear search');
+ assert.ok(h.nodes().some(n=>n.type==='AutomaticTree'));
+});
+
+test('touch layouts use one view button in the search row and preserve all view actions',async()=>{
+ for(const layout of [{compact:true,platform:'web'},{compact:true,platform:'android'},{compact:false,platform:'ios'}]){
+  const h=harness([],layout);await new Promise(resolve=>setImmediate(resolve));h.render();
+  assert.equal(h.nodes().some(n=>n.type==='ModeBar'),false);
+  const open=()=>{
+   const button=h.find('Switch view');assert.ok(button);assert.equal(button.props.style.height,44);
+   button.props.focusRef.current={measureInWindow:f=>f(210,50,44,44)};
+   h.press('Switch view');
+   const menu=h.nodes().find(n=>n.type==='DropdownMenu'&&n.props.anchor);
+   assert.deepEqual(menu.props.anchor,{right:254,top:98});return menu.props.items;
+  };
+  const choose=id=>{const item=open().find(i=>i.id===id);assert.ok(item);item.onSelect();h.render();assert.ok(!h.nodes().some(n=>n.type==='DropdownMenu'&&n.props.anchor));};
+  choose('status');assert.equal(h.nodes().find(n=>n.type==='TaskViews').props.mode,'status');
+  choose('relations');assert.equal(h.nodes().find(n=>n.type==='TaskViews').props.mode,'relations');
+  choose('organize');assert.ok(h.find('New folder'));choose('collapse');
+  assert.equal(h.find('Folder 原有分组').props.accessibilityState.expanded,false);
+  choose('settings');assert.ok(h.nodes().some(n=>n.type==='LayoutEditor'));
+ }
 });
 
 test('task views do not change grouping or ordering and make all hosts selectable in manual mode',async()=>{

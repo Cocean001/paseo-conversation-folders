@@ -1,7 +1,9 @@
+import { useControlRadius } from './layout-context';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Modal, Platform, ScrollView, Text, View, type ViewProps } from 'react-native';
+import { Animated, Platform, Text, View, type ViewProps } from 'react-native';
 import { useAgent, useAgents, useHosts, useRpc, useSettings, type AgentRef, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
-import { TextInput } from '@getpaseo/plugin/client/ui';
+import { TextInput, ScrollView } from '@getpaseo/plugin/client/ui';
+import { ActionDialog } from './action-dialog';
 import { sidebarTabs } from '../shared/settings';
 import { hostContext } from '../shared/host-context';
 import { memberRef, type Organization } from '../shared/model';
@@ -39,11 +41,12 @@ function TabMemberList({ memberSearch, memberDraft, setMemberDraft, saving, view
     };
   }
   const agents = useAgents(memberQueryRef.current.query);
-  return <View style={{maxHeight:300}}><ScrollView keyboardShouldPersistTaps="handled">{agents.map(reference=><MemberChoice key={reference.key} reference={reference} view={view} disabled={saving} checked={memberDraft.some(member=>member.hostId===reference.hostId&&member.agentId===reference.id)} toggle={()=>setMemberDraft(previous=>previous.some(member=>member.hostId===reference.hostId&&member.agentId===reference.id)?previous.filter(member=>member.hostId!==reference.hostId||member.agentId!==reference.id):[...previous,{hostId:reference.hostId,agentId:reference.id}])}/>)}</ScrollView></View>;
+  return <View>{agents.map(reference=><MemberChoice key={reference.key} reference={reference} view={view} disabled={saving} checked={memberDraft.some(member=>member.hostId===reference.hostId&&member.agentId===reference.id)} toggle={()=>setMemberDraft(previous=>previous.some(member=>member.hostId===reference.hostId&&member.agentId===reference.id)?previous.filter(member=>member.hostId!==reference.hostId||member.agentId!==reference.id):[...previous,{hostId:reference.hostId,agentId:reference.id}])}/>)}</View>;
 }
 
 /** Label and close share one hover surface without merging their click targets. */
 export function SidebarTabSurface({ selected, disabled, view, children, onLayout, limited = false }: { selected: boolean; disabled: boolean; view: PluginSidebarViewProps; children: ReactNode; onLayout?: ViewProps['onLayout']; limited?: boolean }) {
+  const radius = useControlRadius();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const highlight = useMotion(selected || !disabled && (hovered || focused) ? 1 : 0);
@@ -54,14 +57,15 @@ export function SidebarTabSurface({ selected, disabled, view, children, onLayout
       onFocus: (event: import('react-native').FocusEvent) => { const target = event.target as unknown as { matches?: (selector: string) => boolean }; setFocused(!!target?.matches?.(':focus-visible')); },
       onBlur: (event: import('react-native').BlurEvent) => { const browserEvent = event as unknown as { currentTarget: { contains(node: unknown): boolean }; relatedTarget: unknown }; if (!browserEvent.currentTarget.contains(browserEvent.relatedTarget)) setFocused(false); },
     } : {})}
-    style={{ flexDirection: 'row', alignItems: 'stretch', flexShrink: 0, minWidth: 0, borderRadius: 5, backgroundColor: 'transparent', ...(limited ? { maxWidth: 160 } : {}) }}>
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 5, backgroundColor: selected ? view.theme.colors.surface2 : view.theme.colors.surface1, opacity: highlight }} />
+    style={{ flexDirection: 'row', alignItems: 'stretch', flexShrink: 0, minWidth: 0, borderRadius: radius, backgroundColor: 'transparent', ...(limited ? { maxWidth: 160 } : {}) }}>
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: radius, backgroundColor: selected ? view.theme.colors.surface2 : view.theme.colors.surface1, opacity: highlight }} />
     {children}
   </View>;
 }
 
 /** All retains the original organization; custom tabs store independent views of existing chats. */
 export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps; children(scope:SidebarTabScope|undefined, controls:SidebarTabControls):ReactNode}) {
+  const radius = useControlRadius();
   const settings = useSettings(sidebarTabs);
   const readHost = useRpc(hostContext);
   const [ownerHost, setOwnerHost] = useState<string | null>(null);
@@ -76,7 +80,7 @@ export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps
   const [error,setError]=useState<string|null>(null);
   const pending=useRef(false);
   const menuRef=useRef<View>(null);
-  const tabScroll=useRef<ScrollView>(null);
+  const tabScroll=useRef<import('react-native').ScrollView>(null);
   const tabPositions=useRef<Record<string,number>>({});
   const [menuAnchor,setMenuAnchor]=useState<DropdownAnchor|null>(null);
   const local=useViewState();
@@ -91,7 +95,15 @@ export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps
     if(settings.status!=='ready'||pending.current)return false;
     if(revision && revision!==settings.revision){setError('The tabs changed on another client. Close this editor and try again.');return false;}
     pending.current=true;setSaving(true);setError(null);
-    try{const ok=await settings.save(next,settings.revision);if(!ok)setError('Could not save tabs. Refresh and try again.');else local?.setActiveTab(next.activeId);return ok;}
+    // Keep the legacy fallback for older clients, never send this device's selection
+    // along with a folder reorder or a tab edit. A closed fallback is no longer valid.
+    const fallback = next.tabs.some(tab=>tab.open && tab.id===shared.activeId) ? shared.activeId : 'all';
+    try {
+      const ok = await settings.save(local ? {...next,activeId:fallback} : next, settings.revision);
+      if (!ok) setError('Could not save tabs. Refresh and try again.');
+      else if (next.activeId !== state.activeId) local?.setActiveTab(next.activeId);
+      return ok;
+    }
     catch{setError('Could not save tabs. Check the host connection.');return false;}
     finally{pending.current=false;setSaving(false);}
   }
@@ -118,41 +130,38 @@ export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps
     ...state.tabs.filter(tab=>!tab.open).map((tab,index)=>({id:`reopen-${tab.id}`,label:t('Reopen {0}',tab.name),separatorBefore:index===0,onSelect:()=>{void save(reopenSidebarTab(state,tab.id));setMenuAnchor(null)}})),
   ];
   const disabled=saving||settings.status!=='ready';
+  const touch = view.layout.compact || view.layout.platform !== 'web';
   return <View style={{flex:1,minWidth:0}}>
     {state.enabled&&state.tabs.length>0&&<View style={{flexDirection:'row',alignItems:'center',gap:2,paddingHorizontal:8,paddingTop:4,minWidth:0}}>
       {<ScrollView ref={tabScroll} horizontal accessibilityLabel="Custom tabs" showsHorizontalScrollIndicator={false} style={{flex:1,minWidth:0,flexGrow:1}} contentContainerStyle={{alignItems:'center',gap:2}}>
         <SidebarTabSurface selected={!active} disabled={disabled} view={view}>
-          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="tab" accessibilityLabel="Select tab All" accessibilityState={{selected:!active,disabled}} disabled={disabled} onPress={()=>select('all')} style={{minHeight:view.layout.compact?44:30,paddingHorizontal:10,justifyContent:'center',backgroundColor:'transparent'}}><Text style={{color:!active?c.foreground:c.foregroundMuted,fontSize:12}}>{t('All')}</Text></FeedbackPressable>
+          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="tab" accessibilityLabel="Select tab All" accessibilityState={{selected:!active,disabled}} disabled={disabled} onPress={()=>select('all')} style={{minHeight:touch?44:30,paddingHorizontal:10,justifyContent:'center',backgroundColor:'transparent'}}><Text style={{color:!active?c.foreground:c.foregroundMuted,fontSize:12}}>{t('All')}</Text></FeedbackPressable>
         </SidebarTabSurface>
         {state.tabs.filter(tab=>tab.open).map(tab=><SidebarTabSurface key={tab.id} selected={active?.id===tab.id} disabled={disabled} view={view} limited onLayout={event=>{tabPositions.current[tab.id]=event.nativeEvent.layout.x;if(active?.id===tab.id)tabScroll.current?.scrollTo({x:Math.max(0,event.nativeEvent.layout.x-24),animated:false})}}>
-          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="tab" accessibilityLabel={`Select tab ${tab.name}`} accessibilityState={{selected:active?.id===tab.id,disabled}} disabled={disabled} onPress={()=>select(tab.id)} style={{minHeight:view.layout.compact?44:30,paddingLeft:10,paddingRight:4,justifyContent:'center',minWidth:0,flexShrink:1,backgroundColor:'transparent'}}><Text numberOfLines={1} style={{color:active?.id===tab.id?c.foreground:c.foregroundMuted,fontSize:12}}>{tab.name}</Text></FeedbackPressable>
-          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`Close tab ${tab.name}`} disabled={disabled} onPress={()=>{void save(closeSidebarTab(state,tab.id))}} style={{width:view.layout.compact?32:24,minHeight:view.layout.compact?44:30,flexShrink:0,alignItems:'center',justifyContent:'center',backgroundColor:'transparent'}}><Glyph name="close" size={11} color={c.foregroundMuted}/></FeedbackPressable>
+          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="tab" accessibilityLabel={`Select tab ${tab.name}`} accessibilityState={{selected:active?.id===tab.id,disabled}} disabled={disabled} onPress={()=>select(tab.id)} style={{minHeight:touch?44:30,paddingLeft:10,paddingRight:4,justifyContent:'center',minWidth:0,flexShrink:1,backgroundColor:'transparent'}}><Text numberOfLines={1} style={{color:active?.id===tab.id?c.foreground:c.foregroundMuted,fontSize:12}}>{tab.name}</Text></FeedbackPressable>
+          <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`Close tab ${tab.name}`} disabled={disabled} onPress={()=>{void save(closeSidebarTab(state,tab.id))}} style={{width:touch?44:24,minHeight:touch?44:30,flexShrink:0,alignItems:'center',justifyContent:'center',backgroundColor:'transparent'}}><Glyph name="close" size={11} color={c.foregroundMuted}/></FeedbackPressable>
         </SidebarTabSurface>)}
       </ScrollView>}
-      {state.enabled&&<FeedbackPressable theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="New tab" onPress={openNew} style={{width:view.layout.compact?36:28,minHeight:view.layout.compact?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="plus" size={13} color={c.foregroundMuted}/></FeedbackPressable>}
-      {active&&<FeedbackPressable theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="Choose conversations for tab" onPress={openMembers} style={{width:view.layout.compact?36:28,minHeight:view.layout.compact?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="conversations" size={13} color={c.foregroundMuted}/></FeedbackPressable>}
-      <FeedbackPressable focusRef={menuRef} theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="Custom tab options" onPress={()=>menuRef.current?.measureInWindow((x,y,width,height)=>setMenuAnchor({right:x+width,top:y+height+4}))} style={{width:view.layout.compact?36:28,minHeight:view.layout.compact?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="moreVertical" size={13} color={c.foregroundMuted}/></FeedbackPressable>
+      {state.enabled&&<FeedbackPressable theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="New tab" onPress={openNew} style={{width:touch?44:28,minHeight:touch?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="plus" size={13} color={c.foregroundMuted}/></FeedbackPressable>}
+      {active&&<FeedbackPressable theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="Choose conversations for tab" onPress={openMembers} style={{width:touch?44:28,minHeight:touch?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="conversations" size={13} color={c.foregroundMuted}/></FeedbackPressable>}
+      <FeedbackPressable focusRef={menuRef} theme={view.theme} disabled={disabled} accessibilityRole="button" accessibilityLabel="Custom tab options" onPress={()=>menuRef.current?.measureInWindow((x,y,width,height)=>setMenuAnchor({right:x+width,top:y+height+4}))} style={{width:touch?44:28,minHeight:touch?44:30,justifyContent:'center',alignItems:'center'}}><Glyph name="moreVertical" size={13} color={c.foregroundMuted}/></FeedbackPressable>
     </View>}
     <DropdownMenu anchor={menuAnchor} items={menu} view={view} close={()=>setMenuAnchor(null)} busy={saving} error={error}/>
     {error&&!dialog&&<Text accessibilityRole="alert" style={{color:c.statusDanger,fontSize:11,padding:8}}>{error}</Text>}
     {settings.status==='ready'&&(!active||ownerHost)?children(active?{tab:active,revision:settings.revision,saving,error,saveOrganization:(values,revision,hosts)=>saveTab({organization:values,...(hosts?{hosts}:{})},revision),saveHosts:(values,revision)=>saveTab({hosts:values.hosts},revision),openMembers}:undefined,{enabled:state.enabled,saving,items:menu}):<Text style={{color:c.foregroundMuted,padding:12}}>{settings.status==='error'||settings.status==='invalid'?settings.error:hostError||t('Loading…')}</Text>}
-    {dialog !== null && <Modal transparent visible animationType="fade" onRequestClose={resetDialog}>
-      <View style={{flex:1,justifyContent:'center',alignItems:'center',padding:16,backgroundColor:'rgba(0,0,0,0.35)'}} {...{onKeyDown:(event:{key:string;stopPropagation():void})=>{if(event.key==='Escape'){event.stopPropagation();resetDialog()}}}}>
-      <View role="dialog" accessibilityLabel="Tab editor" accessibilityViewIsModal style={{width:'100%',maxWidth:420,maxHeight:'90%',borderRadius:10,backgroundColor:c.surface0,borderWidth:1,borderColor:c.border,padding:16}}>
-      <Text style={{color:c.foreground,fontSize:15,fontWeight:'600',marginBottom:16}}>{dialog==='members'?t('Choose conversations'):dialog==='rename'?t('Rename tab'):t('New tab')}</Text>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12}}>
+    {dialog !== null && <ActionDialog view={view} open busy={saving} close={resetDialog}
+      title={dialog==='members'?t('Choose conversations'):dialog==='rename'?t('Rename tab'):t('New tab')}>
         {dialog==='members'?<>
           <Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Choose existing conversations for this tab. They stay on their original servers.')}</Text>
-          <TextInput accessibilityLabel="Search tab conversations" value={memberSearch} onChangeText={setMemberSearch} placeholder={t('Search conversations…')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,minHeight:40,padding:8,backgroundColor:c.surface1,borderRadius:5}}/>
+          <TextInput accessibilityLabel="Search tab conversations" value={memberSearch} onChangeText={setMemberSearch} placeholder={t('Search conversations…')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,minHeight:40,padding:10,backgroundColor:c.surface1,borderRadius:radius}}/>
           <TabMemberList memberSearch={memberSearch} memberDraft={memberDraft} setMemberDraft={setMemberDraft} saving={saving} view={view} />
-        </>:<TextInput autoFocus accessibilityLabel="Tab name" value={draft} onChangeText={value=>{setDraft(value);setError(null)}} maxLength={40} editable={!saving} placeholder={t('Tab name…')} placeholderTextColor={c.foregroundMuted} onSubmitEditing={()=>{if(draft.trim())void submit()}} style={{color:c.foreground,minHeight:40,padding:8,backgroundColor:c.surface1,borderRadius:5}}/>}
+        </>:<TextInput autoFocus accessibilityLabel="Tab name" value={draft} onChangeText={value=>{setDraft(value);setError(null)}} maxLength={40} editable={!saving} placeholder={t('Tab name…')} placeholderTextColor={c.foregroundMuted} onSubmitEditing={()=>{if(draft.trim())void submit()}} style={{color:c.foreground,minHeight:40,padding:10,backgroundColor:c.surface1,borderRadius:radius}}/>}
         {error&&<Text accessibilityRole="alert" style={{color:c.statusDanger,fontSize:12}}>{error}</Text>}
         <View style={{flexDirection:'row',justifyContent:'flex-end',gap:8}}>
-          <FeedbackPressable theme={view.theme} disabled={saving} accessibilityLabel="Cancel tab editor" onPress={resetDialog} style={{padding:10}}><Text style={{color:c.foregroundMuted}}>{t('Cancel')}</Text></FeedbackPressable>
-          <FeedbackPressable theme={view.theme} disabled={saving||(dialog!=='members'&&!draft.trim())} accessibilityLabel="Save tab" accessibilityState={{busy:saving}} onPress={()=>{void submit()}} style={{padding:10,backgroundColor:c.surface2,borderRadius:5}}><Text style={{color:c.foreground}}>{saving?t('Saving…'):dialog==='new'?t('Create'):t('Save')}</Text></FeedbackPressable>
+          <FeedbackPressable theme={view.theme} disabled={saving} accessibilityLabel="Cancel tab editor" onPress={resetDialog} style={{padding:10,minHeight:touch?44:40,justifyContent:'center'}}><Text style={{color:c.foregroundMuted}}>{t('Cancel')}</Text></FeedbackPressable>
+          <FeedbackPressable theme={view.theme} disabled={saving||(dialog!=='members'&&!draft.trim())} accessibilityLabel="Save tab" accessibilityState={{busy:saving}} onPress={()=>{void submit()}} style={{padding:10,minHeight:touch?44:40,justifyContent:'center',backgroundColor:c.surface2}}><Text style={{color:c.foreground}}>{saving?t('Saving…'):dialog==='new'?t('Create'):t('Save')}</Text></FeedbackPressable>
         </View>
-      </ScrollView></View></View>
-    </Modal>}
+    </ActionDialog>}
   </View>;
   async function submit(){
     if(dialog==='members'&&active&&ownerHost){if(await save(updateSidebarTab(state,active.id,selectTabMembers(active,memberDraft,ownerHost)),dialogRevision))setDialog(null);}

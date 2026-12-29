@@ -9,7 +9,7 @@ import { ConversationViewContext } from './conversation-view';
 import { FolderDragProvider, DragFolderRow, markMotionBranch, FolderDropTarget, type DragFolder, type FolderDestination } from './folder-drag';
 import { SidebarTabsView, type SidebarTabScope, type SidebarTabControls } from './sidebar-tabs';
 import { ConversationActions } from './conversation-actions';
-import { touchMenu, revealConversation, openPaseoPath, transcriptSearchPath } from './web';
+import { hasCoarsePointer, watchPointer, touchMenu, revealConversation, openPaseoPath, transcriptSearchPath } from './web';
 import { TouchDragProvider, TouchScrollView, useTouchDrag } from './touch-drag';
 import { SteadyProvider, useSteadyList } from './steady';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
@@ -19,8 +19,9 @@ import { DropdownMenu, type DropdownAnchor, type DropdownItem } from './dropdown
 import type { AgentRef, PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { useAgent, useAgents, useHosts, useSettings, useRpc, useWorkspaces } from '@getpaseo/plugin/client';
 import { FeedbackPressable as Pressable, Glyph, Reveal, Disclosure, Transition, StatusMark, EntryReveal, BranchIcon, FolderArrival, LoadingMark, loadingEffects, type LoadingEffect } from './visuals';
-import { memo, useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, View, Platform } from 'react-native';
+import { memo, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Text, TextInput, View, Platform } from 'react-native';
+import { ScrollView } from '@getpaseo/plugin/client/ui';
 import { sidebarLayout, organization, hostOrganizations, displayPreferences, pinnedConversations } from '../shared/settings';
 import { PinsContext, pinKey, type Pins } from './pins';
 import { hostContext, transcriptSearch } from '../shared/host-context';
@@ -70,7 +71,7 @@ const ConversationRow = memoize(function ConversationRow({ reference, view, sele
   const state = agent.status === 'initializing' && !agent.requiresAttention && selectedState ? selectedState : conversationState(agent);
   // ActionRow paints one selection surface behind both the content and the trailing controls.
   return <ConversationActions reference={reference} view={view} ownerHost={ownerHost}>{(openActions, labels = []) => <View ref={anchor} style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0, paddingVertical: layout.spacing / 2 }}>
-    <Pressable theme={view.theme} hoverBackground="transparent" accessibilityState={{ selected }} accessibilityRole="button" accessibilityLabel={agent.title || t('Untitled conversation')} onPress={() => view.navigation.openAgent(reference)} onLongPress={moving ? () => select(reference.id) : touchMenu(view) ? () => { if (touch && drag) touch.lift({ kind: 'conversation', value: drag }, agent.title ? shownTitle(agent.title) : t('Untitled conversation'), openActions); else openActions(); } : undefined} style={() => ({ flex: 1, minWidth: 0, minHeight: touchMenu(view) ? 44 : 32, paddingLeft: 10, paddingRight: 6, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'transparent', borderRadius: 6 })}>
+    <Pressable theme={view.theme} hoverBackground="transparent" accessibilityState={{ selected }} accessibilityRole="button" accessibilityLabel={agent.title || t('Untitled conversation')} onPress={() => view.navigation.openAgent(reference)} onLongPress={moving ? () => select(reference.id) : touchMenu(view) ? () => { if (touch && drag) touch.lift({ kind: 'conversation', value: drag }, agent.title ? shownTitle(agent.title) : t('Untitled conversation'), openActions); else if (touch) touch.holdMenu(openActions); else openActions(); } : undefined} style={() => ({ flex: 1, minWidth: 0, minHeight: touchMenu(view) ? 44 : 32, paddingLeft: 10, paddingRight: 6, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'transparent', borderRadius: 6 })}>
       {/* Inside a parent, a finished unread subtask is not news; running, permission and error still show. */}
       <StatusMark loadingColor={loadingColor} loadingEffect={loadingEffect} state={nested && state === 'updated' ? 'finished' : state} theme={view.theme} />
       <View style={{ flex: 1, minWidth: 0, paddingVertical: serverLabel || labels.length || detailed ? 4 : 0 }}>
@@ -88,7 +89,7 @@ const ConversationRow = memoize(function ConversationRow({ reference, view, sele
       </View>
 
     </Pressable>
-    {subtasks && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('{0} subtasks', subtasks.count)} accessibilityState={{ expanded: subtasks.open }} onPress={subtasks.toggle} style={{ minHeight: touchMenu(view) ? 40 : 24, paddingHorizontal: 6, borderRadius: 6, flexDirection: 'row', alignItems: 'center', gap: 3 }}><Glyph name="subtask" size={12} color={subtasks.alert ? c.statusWarning : c.foregroundMuted} /><Text selectable={false} style={{ color: subtasks.alert ? c.statusWarning : c.foregroundMuted, fontSize: 12 }}>{subtasks.count}</Text></Pressable>}
+    {subtasks && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('{0} subtasks', subtasks.count)} accessibilityState={{ expanded: subtasks.open }} onPress={subtasks.toggle} style={{ minHeight: touchMenu(view) ? 44 : 24, paddingHorizontal: 6, borderRadius: 6, flexDirection: 'row', alignItems: 'center', gap: 3 }}><Glyph name="subtask" size={12} color={subtasks.alert ? c.statusWarning : c.foregroundMuted} /><Text selectable={false} style={{ color: subtasks.alert ? c.statusWarning : c.foregroundMuted, fontSize: 12 }}>{subtasks.count}</Text></Pressable>}
     {moving && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Move ${agent.title ?? t('Untitled conversation')}`} onPress={() => select(reference.id)} style={{ padding: 8, minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}><Glyph name="move" color={c.foregroundMuted} /></Pressable>}
   </View>}</ConversationActions>;
 }, (prev: ConversationRowProps, next: ConversationRowProps) =>
@@ -110,11 +111,18 @@ const ConversationRow = memoize(function ConversationRow({ reference, view, sele
   prev.subtasks?.alert === next.subtasks?.alert
 );
 
-export function SidebarWithTabs(view: PluginSidebarViewProps) {
+export function SidebarWithTabs(props: PluginSidebarViewProps) {
   useAppLanguage();
-  return <ViewStateProvider><SteadyProvider><SidebarTabsView view={view}>{(scope, controls) => <FolderSidebar key={scope?.tab.id || 'all'} {...view} tabScope={scope} tabControls={controls} />}</SidebarTabsView></SteadyProvider></ViewStateProvider>;
+  const coarse = useSyncExternalStore(watchPointer, hasCoarsePointer, hasCoarsePointer);
+  const view = coarse && !props.layout.compact ? { ...props, layout:{...props.layout, compact:true} } : props;
+  const settings = useSettings(sidebarLayout);
+  return <LayoutContext.Provider value={settings.status === 'ready' ? settings.values : defaults}>
+    <ViewStateProvider><SteadyProvider><SidebarTabsView view={view}>{(scope, controls) =>
+      <FolderSidebar key={scope?.tab.id || 'all'} {...view} layoutSettings={settings} tabScope={scope} tabControls={controls} />
+    }</SidebarTabsView></SteadyProvider></ViewStateProvider>
+  </LayoutContext.Provider>;
 }
-export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: SidebarTabScope; tabControls?:SidebarTabControls}) {
+export function FolderSidebar(view: PluginSidebarViewProps & {layoutSettings:ReturnType<typeof useSettings<typeof sidebarLayout.schema>>; tabScope?: SidebarTabScope; tabControls?:SidebarTabControls}) {
   const { tabScope } = view;
   const originalSettings = useSettings(organization);
   const settings = tabScope ? { ...originalSettings, status: 'ready' as const, values: tabScope.tab.organization, revision: tabScope.revision, saving:tabScope.saving, saveError:tabScope.error, save:tabScope.saveOrganization } : originalSettings;
@@ -122,6 +130,10 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [optionsAnchor, setOptionsAnchor] = useState<DropdownAnchor | null>(null);
   const showOptions = optionsAnchor !== null;
   const optionsButton = useRef<View>(null);
+  const viewButton = useRef<View>(null);
+  const [viewAnchor,setViewAnchor] = useState<DropdownAnchor | null>(null);
+  const touchLayout = touchMenu(view);
+  useEffect(() => { if (!touchLayout) setViewAnchor(null); }, [touchLayout]);
   const setShowOptions = (open: boolean | ((value: boolean) => boolean)) => {
     const next = typeof open === 'function' ? open(showOptions) : open;
     if (!next) setOptionsAnchor(null);
@@ -151,7 +163,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const pending = useRef(false);
   useEffect(() => { let active = true; void readHostContext({}).then(result => { if (active) setOwnerHost(result.hostId); }).catch(error => { if (active) setContextError(String(error)); }); return () => { active = false; }; }, [readHostContext]);
   const viewApi = useViewState();
-  const layoutSettings = useSettings(sidebarLayout);
+  const {layoutSettings} = view;
   const layout = layoutSettings.status === 'ready' ? layoutSettings.values : defaults;
   const [showLayout, setShowLayout] = useState(false);
   const requested = viewApi?.mode ?? 'organize';
@@ -199,6 +211,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const readTranscriptSearch = useRpc(transcriptSearch);
   const [fullTextSearch, setFullTextSearch] = useState(false);
   useEffect(() => { let active = true; void readTranscriptSearch({}).then(result => { if (active) setFullTextSearch(result.enabled === true); }).catch(() => {}); return () => { active = false; }; }, [readTranscriptSearch]);
+  const searchInput = useRef<TextInput>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [selectedLabels, setLabelFilter] = useState<string[]>([]);
@@ -270,7 +283,8 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const expand = (id: string) => viewApi?.setOpen(folderKey(id), true);
   const agentsQuery = useMemoRef(() => manualGrouping ? { hosts: onlyHost ? [onlyHost] : [], where: (agent: any) => matchesConversation(agent, conversationOptions), orderBy: conversationOrder(conversationOptions) } : NO_AGENTS_QUERY, [manualGrouping, onlyHost, conversationOptions]);
   const agents = useSteadyList(useAgents(agentsQuery));
-  const filteredAgentsRaw = useMemoRef(() => manualGrouping ? queryFilteredManualAgents(agentIndex, conversationOptions) as readonly AgentRef[] : EMPTY_AGENT_REFS, [manualGrouping, agentIndex, conversationOptions]);
+  const flatSearch = touchLayout && organizing && !!search.trim() && !editing && moveSelection === null;
+  const filteredAgentsRaw = useMemoRef(() => manualGrouping || flatSearch ? queryFilteredManualAgents(agentIndex, conversationOptions) as readonly AgentRef[] : EMPTY_AGENT_REFS, [manualGrouping, flatSearch, agentIndex, conversationOptions]);
   const filteredAgents = useSteadyList(filteredAgentsRaw);
   const visible = agents;
   const settingsValues = settings.status === 'ready' ? settings.values : null;
@@ -302,6 +316,21 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const unfiledOrderForHost = useMemoRef(() => (hostId: string) => hostStateMap.get(hostId)?.ungroupedOrder ?? [], [hostStateMap]);
   const assigned = useMemoRef(() => new Set(hosts.flatMap(host => (presentationStateMap.get(host.serverId)?.groups ?? []).flatMap(group => group.agentIds.map(id => { const ref = memberRef(host.serverId, id); return `${ref.hostId}:${ref.agentId}`; })))), [hosts, presentationStateMap]);
   const visibleHosts = useMemoRef(() => pickedHost ? hosts.filter(host => host.serverId === pickedHost) : hosts, [hosts, pickedHost]);
+  // Match the visible folder's server, including chats placed there from another host.
+  // Read from the index, not mounted rows: a folded project must still be searchable.
+  const searchRows = useMemoRef(() => {
+    if (!flatSearch) return null;
+    const host = manualGrouping ? targetHost : pickedHost;
+    if (!host) return filteredAgents;
+    const included = new Set(foldersForHost(host).flatMap(group => group.agentIds.map(id => {
+      const ref = memberRef(host, id);
+      return ref.hostId + ':' + ref.agentId;
+    })));
+    return filteredAgents.filter(ref => {
+      const key = ref.hostId + ':' + ref.id;
+      return included.has(key) || (ref.hostId === host && !assigned.has(key));
+    });
+  }, [flatSearch, manualGrouping, targetHost, pickedHost, filteredAgents, assigned, foldersForHost]);
   const getPickerTreeRef = useRef<() => ReturnType<typeof currentPickerTree>>(() => []);
   getPickerTreeRef.current = () => {
     const filteredKeys = manualGrouping ? new Set(filteredAgents.map(agent => agent.key)) : agentIndex.nonBackgroundKeySet;
@@ -561,25 +590,58 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   if (layout.showStatus) progressActions.push({id:'status',icon:'Activity',label:t('Open status view'),
     disabled:editing || folderSaving, onSelect:()=>changeMode('status')});
   progressActions.push(sectionSettings);
-  const compact = view.layout.compact;
-  const iconButton = { width: compact ? 40 : 28, height: compact ? 40 : 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center' } as const;
-  return <LayoutContext.Provider value={layout}><PinsContext.Provider value={pins}><FolderDragProvider surface={c.surface1} groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchMenu(view)} view={view}>
+  const collapseLabel = t(viewApi?.collapsed ? 'Restore expansion' : 'Collapse all');
+  const collapseIcon = viewApi?.collapsed ? 'expand' : 'collapse';
+  function toggleBranches() {
+    viewApi?.toggleCollapseAll(manualGrouping ? [...state.groups.map(group => group.id), 'ungrouped'].map(folderKey) : []);
+    setMenu(null); setPicker(null);
+  }
+  const modeIcons = {organize:'folder',status:'Activity',relations:'Network'};
+  const modeNames = {organize:'Organize',status:'Status',relations:'Relations'};
+  function viewItems(): DropdownItem[] {
+    const modes: (keyof typeof modeNames)[] = ['organize'];
+    if (layout.showStatus) modes.push('status');
+    if (layout.showRelations) modes.push('relations');
+    return [
+      ...modes.map(next => ({id:next,label:t(modeNames[next]),icon:modeIcons[next],checked:mode===next,
+        disabled:editing || folderSaving,onSelect:()=>{setViewAnchor(null);changeMode(next);}})),
+      ...(!flatSearch ? [{id:'collapse',label:collapseLabel,icon:collapseIcon,separatorBefore:true,onSelect:()=>{setViewAnchor(null);toggleBranches();}}] : []),
+      {id:'settings',label:sectionSettings.label,icon:sectionSettings.icon,separatorBefore:flatSearch,disabled:sectionSettings.disabled,
+        onSelect:()=>{setViewAnchor(null);sectionSettings.onSelect();}},
+    ];
+  }
+  const iconButton = { width: touchLayout ? 44 : 28, height: touchLayout ? 44 : 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center' } as const;
+  return <PinsContext.Provider value={pins}><FolderDragProvider surface={c.surface1} radius={tabRadius} groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchLayout} view={view}>
     <View style={{paddingHorizontal:8,paddingTop:6,minWidth:0,gap:1}}>
     <FolderDropTarget hostId={targetHost!} root anyHost view={view}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 0, marginBottom: 6 }}>
-      <View style={{ flex: 1, minWidth: 0, height: compact ? 40 : 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 9, borderRadius: 7, borderWidth: 1, borderColor: searchFocused ? c.accent : c.border, backgroundColor: c.surface0 }}>
-        <Glyph name="search" size={13} color={c.foregroundMuted} />
-        <TextInput accessibilityLabel={t('Search conversations…')} value={search} onChangeText={setSearch} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} onKeyPress={event => { if (event.nativeEvent.key === 'Escape') setSearch(''); }} placeholder={tabScope ? `${tabScope.tab.name} · ${t('Search conversations…')}` : t('Search conversations…')} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={{ flex: 1, minWidth: 0, height: '100%', paddingVertical: 0, color: c.foreground, fontSize: compact ? 15 : 13, ...(view.layout.platform === 'web' ? { outlineStyle: 'none' as const } : {}) } as import('react-native').TextStyle} />
-        {!!search && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Clear filters')} onPress={() => setSearch('')} style={iconButton}><Glyph name="close" color={c.foregroundMuted} size={12} /></Pressable>}
+      <View style={{ flex: 1, minWidth: 0, height: touchLayout ? 44 : 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 9, borderRadius: tabRadius, borderWidth: 1, borderColor: searchFocused ? c.accent : c.border, backgroundColor: c.surface0 }}>
+        {!(touchLayout && narrow) && <Glyph name="search" size={13} color={c.foregroundMuted} />}
+        <TextInput ref={searchInput} accessibilityLabel={t('Search conversations…')} value={search} onChangeText={setSearch} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} onKeyPress={event => { if (event.nativeEvent.key === 'Escape') setSearch(''); }} placeholder={touchLayout ? t('Search…') : tabScope ? `${tabScope.tab.name} · ${t('Search conversations…')}` : t('Search conversations…')} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={{ flex: 1, minWidth: 0, height: '100%', paddingVertical: 0, color: c.foreground, fontSize: touchLayout ? (narrow && view.layout.platform !== 'web' ? 14 : 16) : 13, ...(view.layout.platform === 'web' ? { outlineStyle: 'none' as const } : {}) } as import('react-native').TextStyle} />
+        {!!search && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Clear search')} onPress={() => { setSearch(''); if (touchLayout) searchInput.current?.blur(); }} style={iconButton}><Glyph name="close" color={c.foregroundMuted} size={12} /></Pressable>}
       </View>
-      {organizing && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={editing ? t('Cancel') : t('New folder')} accessibilityState={{ expanded: editing, disabled: folderSaving }} disabled={folderSaving} onPress={() => { if (editing) closeFolderEditor(); else { rememberFolderRevision(); setParentId(undefined); setRenaming(null); setDraft(''); setFolderError(null); setEditing(true); } }} style={iconButton}><Glyph name={editing ? 'close' : 'folderPlus'} size={15} color={c.foregroundMuted} /></Pressable>}
-      <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={viewApi?.collapsed ? t('Restore expansion') : t('Collapse all')} onPress={() => { viewApi?.toggleCollapseAll(manualGrouping ? [...state.groups.map(group => group.id), 'ungrouped'].map(folderKey) : []); setMenu(null); setPicker(null); }} style={iconButton}><Glyph name={viewApi?.collapsed ? 'expand' : 'collapse'} size={15} color={c.foregroundMuted} /></Pressable>
-      <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('View options')} focusRef={optionsButton} accessibilityState={{ expanded: showOptions }} onPress={() => setShowOptions(v => !v)} style={iconButton}><Glyph name="filter" size={15} color={filtersActive ? c.accent : c.foregroundMuted} /></Pressable>
+      {organizing && (!touchLayout || editing || !search) && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={editing ? t('Cancel') : t('New folder')} accessibilityState={{ expanded: editing, disabled: folderSaving }} disabled={folderSaving} onPress={() => { if (editing) closeFolderEditor(); else { rememberFolderRevision(); setParentId(undefined); setRenaming(null); setDraft(''); setFolderError(null); setEditing(true); } }} style={iconButton}><Glyph name={editing ? 'close' : 'folderPlus'} size={15} color={c.foregroundMuted} /></Pressable>}
+      {touchLayout ? <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Switch view')}
+        accessibilityValue={{text:t(modeNames[mode])}} accessibilityState={{expanded:!!viewAnchor}} aria-haspopup="menu"
+        focusRef={viewButton} onPress={()=>{
+          searchInput.current?.blur();
+          viewButton.current?.measureInWindow((x,y,w,h)=>setViewAnchor({right:x+w,top:y+h+4}));
+        }}
+        style={iconButton}>
+        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2,width:42,height:32,
+          borderRadius:tabRadius,backgroundColor:viewAnchor?c.surface2:c.surface1}}>
+          <Glyph name={modeIcons[mode]} size={17} color={c.foreground}/>
+          <Glyph name="ChevronDown" size={12} color={c.foregroundMuted}/>
+        </View>
+      </Pressable> : <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={collapseLabel}
+        onPress={toggleBranches} style={iconButton}><Glyph name={collapseIcon} size={15} color={c.foregroundMuted}/></Pressable>}
+      <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('View options')} focusRef={optionsButton} accessibilityState={{ expanded: showOptions }} onPress={() => { if (touchLayout) searchInput.current?.blur(); setShowOptions(v => !v); }} style={iconButton}><Glyph name="filter" size={15} color={filtersActive ? c.accent : c.foregroundMuted} /></Pressable>
     </View></FolderDropTarget>
-    {fullTextSearch && !!search.trim() && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Search full transcripts for “{0}”', search.trim())} onPress={() => { openPaseoPath(transcriptSearchPath(ownerHost, search.trim())); view.dismiss(); }} style={{ minHeight: compact ? 44 : 30, marginBottom: 4, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 6 }}><Glyph name="search" size={13} color={c.accent} /><Text selectable={false} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.accent, fontSize: compact ? 14 : 13 }}>{t('Search full transcripts for “{0}”', search.trim())}</Text></Pressable>}
+    {fullTextSearch && !!search.trim() && <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Search full transcripts for “{0}”', search.trim())} onPress={() => { openPaseoPath(transcriptSearchPath(ownerHost, search.trim())); view.dismiss(); }} style={{ minHeight: touchLayout ? 44 : 30, marginBottom: 4, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 6 }}><Glyph name="search" size={13} color={c.accent} /><Text selectable={false} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.accent, fontSize: touchLayout ? 14 : 13 }}>{t('Search full transcripts for “{0}”', search.trim())}</Text></Pressable>}
     {moveSelection !== null && button('Done', () => setMoveSelection(null))}
     <DropdownMenu anchor={optionsAnchor} close={() => setShowOptions(false)} view={view} busy={savingPreferences || view.tabControls?.saving || preferences.status !== 'ready'} error={preferenceError} items={viewMenu} />
-    <ModeBar view={view} layout={layout} mode={mode} editing={editing} disabled={layoutSettings.status !== 'ready'}
-      settings={() => setShowLayout(true)} change={changeMode} />
+    {touchLayout && viewAnchor && <DropdownMenu anchor={viewAnchor} view={view} close={()=>setViewAnchor(null)} items={viewItems()}/>}
+    {!touchLayout && <ModeBar view={view} layout={layout} mode={mode} editing={editing} disabled={layoutSettings.status !== 'ready'}
+      settings={() => setShowLayout(true)} change={changeMode} />}
     {showLayout && layoutSettings.status === 'ready' && <LayoutEditor view={view} initial={layout} revision={layoutSettings.revision}
       close={() => setShowLayout(false)} save={async (next, revision) => {
         if (!await layoutSettings.save(next, revision)) return false;
@@ -588,7 +650,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
       }} />}
     {layoutSettings.status === 'error' && <Text accessibilityRole="alert" style={{color:c.statusDanger}}>{layoutSettings.error}</Text>}
     {options.showTabs !== false && multiHost && <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Server tabs" contentContainerStyle={{ flexDirection: 'row', gap: 2, paddingHorizontal: 2 }} style={{ flexGrow: 0, minWidth: 0 }}>
-      {hosts.length > 1 && !manualGrouping && <Pressable theme={view.theme} {...serverBar.events(null)} cornerRadius={tabRadius} accessibilityRole="tab" accessibilityLabel="All hosts" aria-selected={pickedHost === null} accessibilityState={{ selected: pickedHost === null }} onPress={() => setPickedHost(null)} style={{ minHeight: view.layout.compact ? 44 : 32, paddingHorizontal: tabPadding, justifyContent: 'center', backgroundColor: serverBar.menuId === null ? c.surface2 : pickedHost === null ? c.surface1 : 'transparent' }}><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{t('All')}</Text></Pressable>}
+      {hosts.length > 1 && !manualGrouping && <Pressable theme={view.theme} {...serverBar.events(null)} cornerRadius={tabRadius} accessibilityRole="tab" accessibilityLabel="All hosts" aria-selected={pickedHost === null} accessibilityState={{ selected: pickedHost === null }} onPress={() => setPickedHost(null)} style={{ minHeight: touchLayout ? 44 : 32, paddingHorizontal: tabPadding, justifyContent: 'center', backgroundColor: serverBar.menuId === null ? c.surface2 : pickedHost === null ? c.surface1 : 'transparent' }}><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{t('All')}</Text></Pressable>}
       {serverBar.tabs.map(host => {
         const hostCount = hostCounts.get(host.serverId) ?? 0;
         const selected = (manualGrouping ? targetHost : pickedHost) === host.serverId;
@@ -597,7 +659,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
           accessibilityRole="tab" accessibilityLabel={`Select host ${host.label}`} aria-selected={selected} accessibilityState={{selected}}
           accessibilityHint={`${hostCount} conversations`} onPress={() => {
             setPickedHost(host.serverId); setMoveSelection(null); setEditing(false); setDraft(''); setPicker(null); setMenu(null); setRenaming(null);
-          }} style={{maxWidth:220,minHeight:view.layout.compact?44:32,minWidth:32,flexDirection:'row',alignItems:'center',gap:5,
+          }} style={{maxWidth:220,minHeight:touchLayout?44:32,minWidth:32,flexDirection:'row',alignItems:'center',gap:5,
             paddingHorizontal:tabPadding,backgroundColor:selected?c.surface2:serverBar.menuId===host.serverId?c.surface1:'transparent'}}>
           {pinned && <Glyph name="Pin" size={11} color={c.foregroundMuted}/>}
           <Text numberOfLines={1} style={{color:c.foregroundMuted,fontSize:11,flexShrink:1}}>
@@ -611,19 +673,24 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     {serverBar.overlays}
     </View>
     <TouchScrollView key={mode} onLayout={event => { setListHeight(event.nativeEvent.layout.height); setListWidth(event.nativeEvent.layout.width); }} style={{ flex: 1, minWidth: 0, width: '100%' }} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 12, gap: 1, minWidth: 0 }} keyboardShouldPersistTaps="handled">
-    <EntryReveal open={editing} height={view.layout.compact ? 52 : 40}>
+    <EntryReveal open={editing} height={touchLayout ? 52 : 40}>
       <View style={{ marginHorizontal: 8, marginTop: 2, marginBottom: 6, minWidth: 0 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0, borderRadius: 5, borderWidth: 1, borderColor: folderFocused ? c.accent : c.border, backgroundColor: c.surface1 }}>
-          <TextInput ref={folderInput} accessibilityLabel="Folder name" accessibilityHint="Enter a name and press Enter to save. Escape cancels." value={draft} onChangeText={value => { setDraft(value); setFolderError(null); }} placeholder={parentId && !renaming ? t('Subfolder name…') : t('Folder name…')} placeholderTextColor={c.foregroundMuted} maxLength={60} editable={editing && !folderSaving} autoCapitalize="none" autoCorrect={false} returnKeyType="done" onFocus={() => setFolderFocused(true)} onBlur={() => setFolderFocused(false)} onKeyPress={event => { if (event.nativeEvent.key === 'Escape') closeFolderEditor(); }} onSubmitEditing={() => { void create(); }} style={{ flex: 1, minWidth: 0, height: view.layout.compact ? 42 : 30, paddingVertical: 0, paddingHorizontal: 8, color: c.foreground, fontSize: 12, ...(view.layout.platform === 'web' ? { outlineStyle: 'none' as const } : {}) } as import('react-native').TextStyle} />
-          <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={folderSaving ? 'Saving folder' : renaming ? 'Save' : 'Create'} accessibilityHint={renaming ? 'Save folder name' : 'Create folder'} accessibilityState={{ busy: folderSaving, disabled: !editing || folderSaving || !draft.trim() }} disabled={!editing || folderSaving || !draft.trim()} onPress={() => { void create(); }} style={{ width: view.layout.compact ? 44 : 32, height: view.layout.compact ? 42 : 30, alignItems: 'center', justifyContent: 'center', opacity: draft.trim() || folderSaving ? 1 : 0.4 }}>{folderSaving ? <StatusMark loadingColor={options.loadingColor} state="connecting" theme={view.theme} /> : <Glyph name="arrowRight" color={draft.trim() ? c.accent : c.foregroundMuted} />}</Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0, borderRadius: tabRadius, borderWidth: 1, borderColor: folderFocused ? c.accent : c.border, backgroundColor: c.surface1 }}>
+          <TextInput ref={folderInput} accessibilityLabel="Folder name" accessibilityHint="Enter a name and press Enter to save. Escape cancels." value={draft} onChangeText={value => { setDraft(value); setFolderError(null); }} placeholder={parentId && !renaming ? t('Subfolder name…') : t('Folder name…')} placeholderTextColor={c.foregroundMuted} maxLength={60} editable={editing && !folderSaving} autoCapitalize="none" autoCorrect={false} returnKeyType="done" onFocus={() => setFolderFocused(true)} onBlur={() => setFolderFocused(false)} onKeyPress={event => { if (event.nativeEvent.key === 'Escape') closeFolderEditor(); }} onSubmitEditing={() => { void create(); }} style={{ flex: 1, minWidth: 0, height: touchLayout ? 42 : 30, paddingVertical: 0, paddingHorizontal: 8, color: c.foreground, fontSize: 12, ...(view.layout.platform === 'web' ? { outlineStyle: 'none' as const } : {}) } as import('react-native').TextStyle} />
+          <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={folderSaving ? 'Saving folder' : renaming ? 'Save' : 'Create'} accessibilityHint={renaming ? 'Save folder name' : 'Create folder'} accessibilityState={{ busy: folderSaving, disabled: !editing || folderSaving || !draft.trim() }} disabled={!editing || folderSaving || !draft.trim()} onPress={() => { void create(); }} style={{ width: touchLayout ? 44 : 32, height: touchLayout ? 42 : 30, alignItems: 'center', justifyContent: 'center', opacity: draft.trim() || folderSaving ? 1 : 0.4 }}>{folderSaving ? <StatusMark loadingColor={options.loadingColor} state="connecting" theme={view.theme} /> : <Glyph name="arrowRight" color={draft.trim() ? c.accent : c.foregroundMuted} />}</Pressable>
         </View>
       </View>
     </EntryReveal>
-    {tabScope && !tabScope.tab.members.length && <View style={{padding:8,gap:4}}><Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Add existing conversations to this tab.')}</Text><Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Choose conversations…')} onPress={tabScope.openMembers} style={{minHeight:view.layout.compact?44:32,justifyContent:'center'}}><Text style={{color:c.accent,fontSize:13}}>{t('Choose conversations…')}</Text></Pressable></View>}
+    {tabScope && !tabScope.tab.members.length && <View style={{padding:8,gap:4}}><Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Add existing conversations to this tab.')}</Text><Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Choose conversations…')} onPress={tabScope.openMembers} style={{minHeight:touchLayout?44:32,justifyContent:'center'}}><Text style={{color:c.accent,fontSize:13}}>{t('Choose conversations…')}</Text></Pressable></View>}
     {folderError && <Text accessibilityRole="alert" style={{ marginHorizontal: 8, marginBottom: 6, color: c.statusDanger, fontSize: 11, lineHeight: 16 }}>{folderError}</Text>}
     {sortHint && !folderError && <Text accessibilityRole="alert" style={{ marginHorizontal: 8, marginBottom: 6, color: c.foregroundMuted, fontSize: 11, lineHeight: 16 }}>{t('Lists are sorted automatically, so conversations keep their places. To arrange them by hand, choose View options → Sort by → Custom order.')}</Text>}
     {selected && <Text style={{ color: c.foregroundMuted, fontSize: 12, padding: 8 }}>{t('Choose a folder for the selected conversation')}</Text>}
-    {mode !== 'organize' ? <TaskViews key={mode} mode={mode} layout={layout} view={view} index={agentIndex}
+    {searchRows ? (searchRows.length ? searchRows.map(reference =>
+      <ConversationRow key={reference.key} reference={reference} view={view} {...selection(reference)} ownerHost={ownerHost}
+        moving={false} select={() => {}} detailed={detailed} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect}
+        serverLabel={multiHost ? hosts.find(host=>host.serverId===reference.hostId)?.label : undefined} />
+    ) : <Text style={{padding:14,color:c.foregroundMuted,fontSize:13}}>{t('No matching conversations')}</Text>)
+    : mode !== 'organize' ? <TaskViews key={mode} mode={mode} layout={layout} view={view} index={agentIndex}
       options={conversationOptions} hostId={pickedHost} hosts={hosts} projects={projects}
       row={(reference, context) => <ConversationRow key={reference.key} reference={reference} view={view} {...selection(reference)}
         ownerHost={ownerHost} moving={false} select={() => {}} detailed={detailed} serverLabel={context}
@@ -645,7 +712,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
       const folderStatus = aggregateStates(queryFolderStates(agentIndex, { hostId: targetHost!, memberIds: members, members: tabMembers }));
       return <FolderArrival key={group.id} fresh={group.id === freshFolderId}><View ref={markMotionBranch} style={{ minWidth: 0, marginLeft: 'parentId' in group && group.parentId ? 12 : 0 }}>
         <FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} view={view} activate={() => expand(group.id)}><DragFolderRow disabled={group.id === 'ungrouped'} source={{hostId:targetHost!,groupId:group.id}}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id, list }} view={view} activate={() => expand(group.id)}><View style={{ ...feedback, flexDirection: 'row', alignItems: 'center', borderRadius: 6 }}>
-        <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Folder ${group.name}`} accessibilityState={{ expanded: open }} onPress={() => { if (selected) moveSelected({ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }); else toggle(group.id); }} style={({ pressed }) => ({ minHeight: view.layout.compact ? 44 : 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 8, flex: 1, minWidth: 0, backgroundColor: pressed ? c.surface2 : 'transparent', borderWidth: 1, borderColor: 'transparent' })}>
+        <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Folder ${group.name}`} accessibilityState={{ expanded: open }} onPress={() => { if (selected) moveSelected({ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }); else toggle(group.id); }} style={({ pressed }) => ({ minHeight: touchLayout ? 44 : 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 8, flex: 1, minWidth: 0, backgroundColor: pressed ? c.surface2 : 'transparent', borderWidth: 1, borderColor: 'transparent' })}>
           <Disclosure open={open} color={c.foregroundMuted} /><BranchIcon loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} open={open} icon="folder" theme={view.theme} /><Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: '600', flex: 1 }}>{group.name}</Text><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{rows.length}</Text>
         </Pressable>
         {group.id !== 'ungrouped' && <><ConversationViewContext.Provider value={{options:conversationOptions,getPickerTree,foldersForHost,unfiledOrder:()=>[],addConversations,revision:settings.revision}}><FolderAdd hostId={targetHost!} group={group} view={view} /></ConversationViewContext.Provider>{button('⋮', () => { setMenu(menu === group.id ? null : group.id); setPicker(null); })}</>}
@@ -661,13 +728,13 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
           {allAgents.filter(a => !containsMember(group.agentIds,targetHost!,a.hostId,a.id)).map(reference => <AddConversation key={reference.key} reference={reference} view={view} add={() => { void dropConversation({hostId:reference.hostId,agentId:reference.id},{hostId:targetHost!,groupId:group.id}).then(ok => { if (ok) { setPicker(null); expand(group.id); } }); }} />)}
           {button('Close', () => setPicker(null))}
         </View></Reveal>
-        <Reveal open={open}><FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} insideOnly view={view}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id, list }} view={view}><View style={{ minHeight: view.layout.compact ? 36 : 28 }}>{rows.map(reference => conversationRow(reference, group.id === 'ungrouped' ? null : group.id, targetHost!, undefined, list))}{!rows.length && <Text style={{ color: c.foregroundMuted, fontSize: 10, paddingHorizontal: 12, paddingVertical: 4 }}>{search || conversationOptions.filter !== 'all' ? t('No matching conversations') : t('Drop conversations here')}</Text>}</View></ConversationDropTarget></FolderDropTarget></Reveal>
+        <Reveal open={open}><FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} insideOnly view={view}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id, list }} view={view}><View style={{ minHeight: touchLayout ? 36 : 28 }}>{rows.map(reference => conversationRow(reference, group.id === 'ungrouped' ? null : group.id, targetHost!, undefined, list))}{!rows.length && <Text style={{ color: c.foregroundMuted, fontSize: 10, paddingHorizontal: 12, paddingVertical: 4 }}>{search || conversationOptions.filter !== 'all' ? t('No matching conversations') : t('Drop conversations here')}</Text>}</View></ConversationDropTarget></FolderDropTarget></Reveal>
       </View></FolderArrival>;
     })}
     </Transition>
     </>}
     {(settings.saveError || extraSettings.saveError || preferences.saveError) && <Text style={{ color: c.statusDanger, padding: 8 }}>{settings.saveError || extraSettings.saveError || preferences.saveError}</Text>}
-  </TouchScrollView></TouchDragProvider></ConversationDragProvider></FolderDragProvider></PinsContext.Provider></LayoutContext.Provider>;
+  </TouchScrollView></TouchDragProvider></ConversationDragProvider></FolderDragProvider></PinsContext.Provider>;
 }
 
 function AddConversation({ reference, view, add }: { reference: AgentRef; view: PluginSidebarViewProps; add(): void }) {
@@ -684,7 +751,7 @@ function SectionLabel({ view, label, open, toggle, dense, actions = [], icon = '
   const {cornerRadius} = useContext(LayoutContext);
   const c = view.theme.colors;
   const text = <Text selectable={false} style={{ flex: 1, color: c.foregroundMuted, fontSize: 12, fontWeight: '500' }}>{label}</Text>;
-  const style = { minHeight: view.layout.compact ? 36 : dense ? 24 : 28, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4 } as const;
+  const style = { minHeight: touchMenu(view) ? 44 : dense ? 24 : 28, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4 } as const;
   if (!toggle) return <View style={style}>{text}</View>;
   return <>
     <Pressable theme={view.theme} {...trigger('section')} accessibilityRole="button" accessibilityLabel={label}

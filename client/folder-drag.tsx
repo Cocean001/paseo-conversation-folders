@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Platform, View } from 'react-native';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { canRelocateGroup, type Group, type GroupPlacement } from '../shared/model';
-import { useTouchDrag } from './touch-drag';
+import { TouchDropPreview, useTouchDrag } from './touch-drag';
 import { useSteadyControl } from './steady';
 
 export interface DragFolder { hostId: string; groupId: string; project?: Group }
@@ -27,6 +27,7 @@ interface Node {
 interface FolderControls {
   motion: ReturnType<typeof createLayoutMotion>;
   surface: string;
+  radius: number;
   current: { current: DragFolder | null };
   lit: { current: (() => void) | null };
   groups(hostId: string): Group[];
@@ -34,7 +35,7 @@ interface FolderControls {
 }
 const Context = createContext<FolderControls | null>(null);
 export const useFolderMotion = () => useContext(Context);
-export function FolderDragProvider({ children, groups, surface, move }: { children: ReactNode; surface: string; groups(hostId: string): Group[]; move(source: DragFolder, destination: FolderDestination): Promise<boolean> }) {
+export function FolderDragProvider({ children, groups, surface, radius, move }: { children: ReactNode; surface: string; radius: number; groups(hostId: string): Group[]; move(source: DragFolder, destination: FolderDestination): Promise<boolean> }) {
   const current = useRef<DragFolder | null>(null);
   const ref = useRef<ReturnType<typeof createLayoutMotion> | null>(null);
   if (!ref.current) ref.current = createLayoutMotion();
@@ -45,13 +46,14 @@ export function FolderDragProvider({ children, groups, surface, move }: { childr
   const groupsRef = useRef(groups); groupsRef.current = groups;
   const moveRef = useRef(move); moveRef.current = move;
   const surfaceRef = useRef(surface); surfaceRef.current = surface;
+  const radiusRef = useRef(radius); radiusRef.current = radius;
   const contextValue = useRef<FolderControls | null>(null);
   if (!contextValue.current) {
     contextValue.current = {
-      current, motion, get surface() { return surfaceRef.current; },
+      current, motion, get surface() { return surfaceRef.current; }, get radius() { return radiusRef.current; },
       lit,
       groups: hostId => groupsRef.current(hostId),
-      move: (source, destination) => motion.move(folderMotionKey(source), () => moveRef.current(source, destination), surfaceRef.current),
+      move: (source, destination) => motion.move(folderMotionKey(source), () => moveRef.current(source, destination), surfaceRef.current, radiusRef.current),
     };
   }
   return <Context.Provider value={contextValue.current}>{children}</Context.Provider>;
@@ -60,6 +62,8 @@ export function DragFolderRow({ source, children, disabled = false }: { source: 
   const context = useContext(Context), ref = useRef<View>(null), touch = useTouchDrag();
   const [dragging, setDragging] = useState(false);
   const steady = useSteadyControl();
+  useEffect(() => disabled ? undefined : touch?.registerSource({kind:'folder',value:source},setDragging),
+    [touch,disabled,source.hostId,source.groupId]);
   const sourceRef = useRef(source); sourceRef.current = source;
   const motion = context?.motion;
   const key = folderMotionKey(source);
@@ -107,6 +111,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
   const touch = useTouchDrag();
   useEffect(() => touch && context ? touch.register({
     node: ref,
+    isSource: source => source.kind==='folder' && source.value.hostId===hostId && source.value.groupId===group?.id,
     show: setOver,
     resolve: (source, y, rect) => {
       if (source.kind !== 'folder') return null;
@@ -117,7 +122,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
         try { const saved = await context.move(value, next); if (saved && !next.position) activateRef.current?.(); return saved; } finally { pending.current = false; }
       } };
     },
-  }) : undefined, [touch, context]);
+  }) : undefined, [touch, context, hostId, group?.id]);
   useEffect(() => {
     const element = ref.current as unknown as Node | null;
     if (Platform.OS !== 'web' || !context || !element?.addEventListener) return;
@@ -159,7 +164,7 @@ export function FolderDropTarget({ hostId, group, root = false, topLevel = true,
   }, [context, hostId, group?.id, group?.parentId, group?.topLevel, root, topLevel, insideOnly, anyHost]);
   const accent = view.theme.colors.accent || view.theme.colors.foregroundMuted;
   return <View ref={ref} collapsable={false} style={{ minWidth: 0, position: 'relative' }}>
-    {children}
-    {over && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, ...(over === 'inside' ? { top: 0, bottom: 0, borderWidth: 1, borderRadius: 5, borderColor: accent, backgroundColor: view.theme.colors.surface1, opacity: 0.6 } : { height: 2, backgroundColor: accent, ...(over === 'before' ? { top: 0 } : { bottom: 0 }) }) }} />}
+    {touch ? <TouchDropPreview position={over} accent={view.theme.colors.accent || view.theme.colors.foregroundMuted}>{children}</TouchDropPreview> : children}
+    {!touch && over && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, ...(over === 'inside' ? { top: 0, bottom: 0, borderWidth: 1, borderRadius: 5, borderColor: accent, backgroundColor: view.theme.colors.surface1, opacity: 0.6 } : { height: 2, backgroundColor: accent, ...(over === 'before' ? { top: 0 } : { bottom: 0 }) }) }} />}
   </View>;
 }

@@ -54,8 +54,8 @@ function editor() {
   };
   const {LayoutEditor,defaults} = load('../client/sidebar-layout.tsx',{
     react, 'react/jsx-runtime':{jsx,jsxs:jsx, Fragment:'Fragment'},
-    'react-native':{Text:'Text',View:'View',TextInput:'Input'},
-    '../shared/relationship-style':style, './layout-context':load('../client/layout-context.ts',{react,'../shared/settings':settings}),
+    'react-native':{Text:'Text',View:'View'},'@getpaseo/plugin/client/ui':{TextInput:'Input'},
+    '../shared/relationship-style':style, './layout-context':load('../client/layout-context.ts',{react,'react-native':{},'../shared/settings':settings}),
     './i18n':{t:s=>s}, './action-dialog':{ActionDialog:'Dialog'},
     './visuals':{FeedbackPressable:'Button',Glyph:'Glyph',StatusMark:'Status'},
   });
@@ -119,6 +119,8 @@ test('square and rounded corners preview without saving and reject out-of-range 
   render()['Radius in pixels'].onChangeText('0');
   assert.equal(render()['Decrease radius'].disabled,true);
   assert.equal(render()['Live preview'].style.borderRadius,0);
+  assert.equal(render().Save.cornerRadius,0);
+  assert.equal(render().Cancel.cornerRadius,0);
   render().Save.onPress();assert.equal(saves[0].cornerRadius,0);
 });
 

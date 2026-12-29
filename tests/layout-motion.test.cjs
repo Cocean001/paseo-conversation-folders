@@ -30,11 +30,12 @@ const success = async () => true;
 test('one pre-paint commit moves the full distance and shifts siblings on the same clock',async()=>{
   const h=harness(),lead=h.row(100),other=h.row(136),still=h.row(600);
   h.motion.register('lead',lead);h.motion.register('other',other);h.motion.register('still',still);
-  const saving=h.motion.move('lead',success,'#222');
+  const saving=h.motion.move('lead',success,'#222',14);
   lead.top=500;lead.left=14;other.top=100;h.motion.commit();
   assert.equal(h.calls.length,2);
   assert.equal(h.calls[0].keyframes[0].transform,'translate3d(-14px, -400px, 0)');
   assert.equal(h.calls[0].keyframes[0].backgroundColor,'#222');
+  assert.equal(h.calls[0].keyframes[0].borderRadius,'14px');
   assert.equal(h.calls[1].keyframes[0].transform,'translate3d(0px, 36px, 0)');
   assert.equal(h.calls[0].keyframes.at(-1).transform,'translate3d(0px, 0px, 0)');
   assert.deepEqual(h.calls[0].options,h.calls[1].options);

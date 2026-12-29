@@ -3,7 +3,7 @@ import { type createLayoutMotion, conversationMotionKey, type MotionElement } fr
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
-import { useTouchDrag } from './touch-drag';
+import { TouchDropPreview, useTouchDrag } from './touch-drag';
 import { useSteadyControl } from './steady';
 /** `from` is the list the row sits in, so a drop back into that list can be told apart from a move. */
 export interface DragConversation { hostId: string; agentId: string; from?: { hostId: string; groupId: string | null; projectKey?: string } }
@@ -27,7 +27,7 @@ export function ConversationDragProvider({ children, move }: { children: ReactNo
       motion: layout?.motion,
       move: (source, destination) => {
         const save = () => moveRef.current(source, destination);
-        return layout ? layout.motion.move(conversationMotionKey(source.hostId, source.agentId), save, layout.surface) : save();
+        return layout ? layout.motion.move(conversationMotionKey(source.hostId, source.agentId), save, layout.surface, layout.radius) : save();
       },
     };
   }
@@ -38,6 +38,8 @@ export function DragConversationRow({ source, children }: { source: DragConversa
   const node = useRef<View>(null);
   const touch = useTouchDrag();
   const [dragging, setDragging] = useState(false);
+  useEffect(() => touch?.registerSource({kind:'conversation',value:source},setDragging),
+    [touch,source.hostId,source.agentId]);
   const steady = useSteadyControl();
   const motion = context?.motion;
   useLayoutEffect(() => {
@@ -69,6 +71,10 @@ export function ConversationDropTarget({ destination, children, view, activate }
   const touch = useTouchDrag();
   useEffect(() => touch && context ? touch.register({
     node,
+    isSource: source => {
+      const target=latest.current.destination;
+      return source.kind==='conversation' && source.value.agentId===target.beforeId && source.value.hostId===(target.beforeHostId??target.hostId);
+    },
     show: setOver,
     resolve: (source, y, rect) => {
       if (source.kind !== 'conversation' || !latest.current.takes(source.value)) return null;
@@ -142,7 +148,7 @@ export function ConversationDropTarget({ destination, children, view, activate }
     return () => { if (timer) clearTimeout(timer); if (context.lit.current === clear) context.lit.current = null; document?.removeEventListener('dragend', clear); document?.removeEventListener('drop', clear); for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop], ['dragend', clear]] as const) element.removeEventListener(name, handler); };
   }, [context, destination.hostId, destination.groupId, destination.beforeId, destination.beforeHostId, destination.projectKey, destination.projectTitle, destination.list, saving]);
   return <View ref={node} collapsable={false} accessibilityState={{ busy: saving }} style={{ minWidth: 0, position: 'relative', borderRadius: 5 }}>
-    {children}
-    {over && <View pointerEvents="none" style={{ position: 'absolute', left: 2, right: 2, ...(destination.beforeId ? { ...(over === 'after' ? { bottom: 0 } : { top: 0 }), height: 2, backgroundColor: view.theme.colors.accent || view.theme.colors.foregroundMuted } : { top: 0, bottom: 0, borderWidth: 1, borderRadius: 5, borderColor: view.theme.colors.accent || view.theme.colors.foregroundMuted }) }} />}
+    {touch ? <TouchDropPreview position={over} accent={view.theme.colors.accent || view.theme.colors.foregroundMuted}>{children}</TouchDropPreview> : children}
+    {!touch && over && <View pointerEvents="none" style={{ position: 'absolute', left: 2, right: 2, ...(destination.beforeId ? { ...(over === 'after' ? { bottom: 0 } : { top: 0 }), height: 2, backgroundColor: view.theme.colors.accent || view.theme.colors.foregroundMuted } : { top: 0, bottom: 0, borderWidth: 1, borderRadius: 5, borderColor: view.theme.colors.accent || view.theme.colors.foregroundMuted }) }} />}
   </View>;
 }

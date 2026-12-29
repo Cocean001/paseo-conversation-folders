@@ -1,4 +1,4 @@
-import { LayoutContext } from './layout-context';
+import { LayoutContext, menuBounds } from './layout-context';
 import { useContext, useEffect, useRef } from 'react';
 import { Animated, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
@@ -28,6 +28,7 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
   anchor: MenuPoint | null; actions: readonly MenuAction[]; close(): void; view: PluginSidebarViewProps;
 }) {
   const { width, height } = useWindowDimensions();
+  const bounds = menuBounds(view.layout.platform,height);
   const menuRadius = useContext(LayoutContext).cornerRadius;
   const rowRadius = Math.max(0,menuRadius - menuInset);
   const refs = useRef<Array<View | null>>([]);
@@ -38,7 +39,7 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
   const focus = (next: number) => {
     if (next < 0) return;
     index.current = next;
-    refs.current[next]?.focus();
+    refs.current[next]?.focus?.();
   };
   const first = () => focus(actions.findIndex(action => !action.disabled));
   useEffect(() => {
@@ -56,7 +57,8 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
   useEffect(() => cancelHover, [anchor,nested]);
   const previousLevel = useRef(nested);
   const gap = 6;
-  const wide = !view.layout.compact && width >= 2 * MENU_WIDTH + gap + 16;
+  const touch = view.layout.compact || view.layout.platform !== 'web';
+  const wide = !touch && width >= 2 * MENU_WIDTH + gap + 16;
   const split = !!parent && wide;
   const childProgress = useMotion(split ? 1 : 0);
   useEffect(() => {
@@ -68,13 +70,13 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
   }, [nested]);
   if (!anchor) return null;
   const c = view.theme.colors;
-  const rowHeight = view.layout.compact ? 44 : 32;
-  const menuWidth = Math.min(MENU_WIDTH, width - 16);
+  const rowHeight = touch ? 44 : 32;
+  const menuWidth = Math.min(view.layout.compact ? 304 : MENU_WIDTH, width - 16);
   const divided = (i:number) => i > 0 && actions[i].separatorBefore;
-  const headingHeight = heading ? (view.layout.compact ? 44 : 35) : 0;
+  const headingHeight = heading ? (touch ? 44 : 35) : 0;
   const listSize = (entries:readonly MenuAction[]) => entries.length * rowHeight +
     entries.filter((action,i)=>i>0 && action.separatorBefore).length * dividerHeight;
-  const panelSize = (entries:readonly MenuAction[]) => Math.min(listSize(entries) + headingHeight + 2*menuInset, height - 16);
+  const panelSize = (entries:readonly MenuAction[]) => Math.min(listSize(entries) + headingHeight + 2*menuInset, bounds.available);
   const contentHeight = listSize(actions);
   const menuHeight = panelSize(actions);
   const listHeight = menuHeight - headingHeight - 2 * menuInset;
@@ -83,9 +85,12 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
   const hasFlyout = wide && root.some(item=>item.submenu);
   const flyLeft = hasFlyout && anchor.x + 2*menuWidth + gap > width-8 && anchor.x >= menuWidth + gap + 8;
   const reserve = hasFlyout && !flyLeft ? menuWidth + gap : 0;
-  const left = Math.max(8, Math.min(anchor.x, width - menuWidth - reserve - 8));
-  const top = anchor.above !== undefined && anchor.y + rootHeight > height - 8 && anchor.above >= rootHeight + 8
-    ? anchor.above - rootHeight : Math.max(8, Math.min(anchor.y, height - rootHeight - 8));
+  const left = view.layout.compact ? (width-menuWidth)/2 : Math.max(8, Math.min(anchor.x, width - menuWidth - reserve - 8));
+  const bottomLimit = height - rootHeight - bounds.bottom;
+  const preferredTop = anchor.above !== undefined && anchor.y > bottomLimit && anchor.above >= rootHeight + bounds.top
+    ? anchor.above - rootHeight : anchor.y;
+  // A rotation can leave both anchor coordinates outside the new window.
+  const top = Math.max(bounds.top,view.layout.compact ? bottomLimit : Math.min(preferredTop,bottomLimit));
   const subLeft = left + (flyLeft ? -1 : 1) * (menuWidth + gap);
   const triggerIndex = root.findIndex(action=>action.submenu);
   const triggerTop = top + listSize(root.slice(0,triggerIndex+1)) - rowHeight;
@@ -149,7 +154,7 @@ export function ContextMenu({ anchor, actions, close, view, heading, back, paren
               disabled={action.disabled} onFocus={()=>{if(active)index.current=i;}} onPress={()=>{if(!action.disabled){cancelHover();if(!action.submenu)close();action.onSelect();}}}
               style={{backgroundColor:split && action.submenu ? c.surface2 : undefined,height:rowHeight,flexDirection:'row',alignItems:'center',paddingHorizontal:10,gap:10,opacity:action.disabled?0.45:1}}>
               <Glyph name={action.icon ?? icons[action.id] ?? 'menu'} size={15} color={action.danger?c.statusDanger:c.foregroundMuted}/>
-              <Text selectable={false} numberOfLines={1} style={{flex:1,minWidth:0,fontSize:13,color:action.danger?c.statusDanger:c.foreground}}>{action.label}</Text>
+              <Text selectable={false} numberOfLines={1} style={{flex:1,minWidth:0,fontSize:touch?15:13,color:action.danger?c.statusDanger:c.foreground}}>{action.label}</Text>
               {action.submenu && <Glyph name={flyLeft?'ChevronLeft':'chevron'} size={13} color={c.foregroundMuted}/>}
             </FeedbackPressable>
           </View>)}

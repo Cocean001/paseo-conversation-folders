@@ -1,3 +1,4 @@
+import { useControlRadius } from './layout-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { useSettings, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
@@ -15,6 +16,7 @@ const defaults = serverTabs.schema.parse({});
 
 export function useServerTabs<T extends Server>(view: PluginSidebarViewProps, raw: readonly T[], display: Display,
   changeDisplay: (patch: Partial<Display>) => Promise<boolean>, counts: ReadonlyMap<string,number>) {
+  const radius = useControlRadius();
   const settings = useSettings(serverTabs);
   const prefs = settings.status === 'ready' ? settings.values : defaults;
   const hosts = useMemo(() => tabNames(raw, prefs), [raw, prefs.aliases]);
@@ -101,7 +103,7 @@ export function useServerTabs<T extends Server>(view: PluginSidebarViewProps, ra
     onSelect:() => update({...prefs,order:[],pinned:[]})});
 
   const failure = <Text accessibilityRole="alert" style={{fontSize:12,color:c.statusDanger}}>{t('Could not save server tabs. Please try again.')}</Text>;
-  const height = view.layout.compact ? 44 : 34;
+  const height = view.layout.compact || view.layout.platform !== 'web' ? 44 : 34;
   const overlays = <>
     {menu && (host || menu.id === null) && <ContextMenu view={view} anchor={menu.point} actions={showingDisplay ? actions : parentActions} close={() => setMenu(null)}
       heading={showingDisplay ? {title:t('Tab bar settings'),icon:'tabs'} : parentHeading}
@@ -110,9 +112,9 @@ export function useServerTabs<T extends Server>(view: PluginSidebarViewProps, ra
     {!editor && error && failure}
     {editor && host && <ActionDialog view={view} initialFocus={nameInput} title={t('Rename server tab')} open busy={busy} close={cancel}>
       <Text style={{fontSize:13,color:c.foregroundMuted}}>{t('Only changes how {0} appears in FolderKit on this device.',defaultName(host))}</Text>
-      <TextInput ref={nameInput} accessibilityLabel={t('Display name')} autoFocus={view.layout.platform !== 'web'} selectTextOnFocus maxLength={40} value={editor.name}
+      <TextInput ref={nameInput} accessibilityLabel={t('Display name')} autoFocus={view.layout.compact || view.layout.platform !== 'web'} selectTextOnFocus maxLength={40} value={editor.name}
         editable={!busy} onChangeText={value=>setEditor({...editor,name:value})} onSubmitEditing={submit} returnKeyType="done"
-        style={{fontSize:14,minHeight:height+4,borderWidth:1,borderRadius:7,borderColor:duplicate?c.statusDanger:c.border,
+        style={{fontSize:14,minHeight:height+4,borderWidth:1,borderRadius:radius,borderColor:duplicate?c.statusDanger:c.border,
           paddingHorizontal:10,color:c.foreground,backgroundColor:c.surface1}}/>
       {duplicate && <Text accessibilityRole="alert" style={{fontSize:12,color:c.statusDanger}}>{t('Another server already uses this name.')}</Text>}
       {error && failure}

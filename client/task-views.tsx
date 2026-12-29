@@ -6,6 +6,7 @@ import type { SidebarLayout } from '../shared/settings';
 import { depthStep, familyHue, relationshipColor } from '../shared/relationship-style';
 import { statusGroups, taskForest, type TaskNode, type TaskState } from '../shared/task-tree';
 import { t } from './i18n';
+import { touchMenu } from './web';
 import { useBranchOpen } from './view-state';
 import { Disclosure, FeedbackPressable as Button, Glyph, Reveal } from './visuals';
 
@@ -41,7 +42,7 @@ function Section({ id, title, count, view, state, reveal, children }: {
   return <View style={{marginBottom:6}}>
     <Button theme={view.theme} accessibilityRole="button" accessibilityLabel={title + ' · ' + count}
       accessibilityState={{expanded:open}} onPress={() => setOpen(!open)}
-      style={{flexDirection:'row',alignItems:'center',minHeight:view.layout.compact?40:32,paddingHorizontal:7,gap:8}}>
+      style={{flexDirection:'row',alignItems:'center',minHeight:touchMenu(view)?44:32,paddingHorizontal:7,gap:8}}>
       {state ? <View style={{width:7,height:7,borderRadius:4,backgroundColor:tint(view,state)}}/> : <Glyph name="subtask" size={14} color={c.foregroundMuted}/>}
       <Text numberOfLines={1} style={{flex:1,color:c.foreground,fontWeight:'600',fontSize:13}}>{title}</Text>
       <Text style={{fontSize:12,color:c.foregroundMuted}}>{count}</Text>
@@ -67,12 +68,12 @@ function Family({ node, view, layout, depth, activePath, render, highlighted, li
     <View style={{flexDirection:'row',alignItems:'center',minWidth:0}}>
       {node.children.length > 0 ? <Button theme={view.theme} accessibilityRole="button" accessibilityState={{expanded:open}}
         accessibilityLabel={t('Subtasks of {0}',node.agent.title || t('Untitled conversation'))}
-        style={{width:view.layout.compact?36:26,minHeight:view.layout.compact?44:34,justifyContent:'center',alignItems:'center'}}
+        style={{width:touchMenu(view)?44:26,minHeight:touchMenu(view)?44:34,justifyContent:'center',alignItems:'center'}}
         onPress={()=>setOpen(!open)}><Disclosure open={open} color={urgent?tint(view,node.urgent):c.foregroundMuted}/></Button>
-        : <View style={{width:view.layout.compact?36:26,alignItems:'center'}}><Glyph name="subtask" size={13} color={line}/></View>}
+        : <View style={{width:touchMenu(view)?44:26,alignItems:'center'}}><Glyph name="subtask" size={13} color={line}/></View>}
       <View style={{flex:1,minWidth:0}}>{render(node.agent)}</View>
       {!!node.descendants && <Button theme={view.theme} accessibilityRole="button" accessibilityLabel={t('{0} subtasks',node.descendants)}
-        accessibilityState={{expanded:open}} style={{minWidth:26,minHeight:32,alignItems:'center',justifyContent:'center'}} onPress={()=>setOpen(!open)}>
+        accessibilityState={{expanded:open}} style={{minWidth:touchMenu(view)?44:26,minHeight:touchMenu(view)?44:32,alignItems:'center',justifyContent:'center'}} onPress={()=>setOpen(!open)}>
         <Text style={{color:urgent?tint(view,node.urgent):c.foregroundMuted,fontSize:12,fontWeight:'600'}}>{node.descendants}</Text>
       </Button>}
     </View>

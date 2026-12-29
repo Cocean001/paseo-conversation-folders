@@ -1,5 +1,36 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const ts=require('typescript');
 const load=(file,imports)=>{const m={exports:{}};new Function('require','exports',ts.transpileModule(fs.readFileSync(require.resolve(file),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText)(n=>imports[n]??require(n),m.exports);return m.exports;};
+test('a coarse primary pointer keeps tablet and landscape web controls touchable',()=>{
+ const original=globalThis.matchMedia;
+ const listeners=new Set();
+ const media={matches:true,addEventListener:(_,f)=>listeners.add(f),removeEventListener:(_,f)=>listeners.delete(f)};
+ globalThis.matchMedia=q=>{assert.equal(q,'(pointer: coarse)');return media;};
+ try {
+  const web=load('../client/web.ts',{'react-native':{Platform:{OS:'web'}}});
+  const native=load('../client/web.ts',{'react-native':{Platform:{OS:'ios'}}});
+  let touch=web.hasCoarsePointer();assert.equal(touch,true);assert.equal(native.hasCoarsePointer(),false);
+  const unsubscribe=web.watchPointer(()=>{touch=web.hasCoarsePointer()});
+  media.matches=false;listeners.forEach(fn=>fn());assert.equal(touch,false);
+  unsubscribe();assert.equal(listeners.size,0);
+ } finally {if(original)globalThis.matchMedia=original;else delete globalThis.matchMedia;}
+});
+test('keyboard clearance excludes viewport panning, and resize listeners are released',()=>{
+ const priorHeight=globalThis.innerHeight,priorViewport=globalThis.visualViewport;
+ const listeners=new Map();
+ try {
+  globalThis.innerHeight=740;
+  globalThis.visualViewport={height:420,offsetTop:40,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
+  const web=load('../client/web.ts',{'react-native':{Platform:{OS:'web'}}});
+  let size;const stop=web.watchViewport(()=>{size=web.keyboardInset()});
+  assert.equal(web.keyboardInset(),280);assert.equal(web.viewportTop(),40);
+  globalThis.visualViewport.offsetTop=70;listeners.get('scroll')();assert.equal(size,250);
+  globalThis.visualViewport.height=740;listeners.get('resize')();assert.equal(size,0);
+  stop();assert.equal(listeners.size,0);
+ }finally{
+  if(priorHeight===undefined)delete globalThis.innerHeight;else globalThis.innerHeight=priorHeight;
+  if(priorViewport===undefined)delete globalThis.visualViewport;else globalThis.visualViewport=priorViewport;
+ }
+});
 test('full-text entry opens Transcript Search with the query in Paseo\'s param.q route key',()=>{
   const links=[];const web=load('../client/web.ts',{'react-native':{Platform:{OS:'web'},Linking:{openURL:async url=>{links.push(url);}}}});
   const route=web.transcriptSearchPath('srv 1','a&b “x” #1');

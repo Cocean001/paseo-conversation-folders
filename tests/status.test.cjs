@@ -22,19 +22,19 @@ test('busy, failure, permission and completion states have distinct visible indi
 
 test('button feedback responds to hover and focus but ignores disabled interactions',()=>{
  let cursor=0;const states=[];const jsx=(type,props)=>({type,props});const result={exports:{}};
- const imports={react:{useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{Pressable:'Pressable',Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
+ const imports={'./layout-context':{useControlRadius:()=>14},react:{useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{Pressable:'Pressable',Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
  new Function('require','exports',source)(name=>imports[name],result.exports);
  const buttonTheme={colors:{surface1:'hover',surface2:'pressed',accent:'focus',foregroundMuted:'keyboard'}};
  const render=disabled=>{cursor=0;return result.exports.FeedbackPressable({theme:buttonTheme,disabled,style:{width:32}});};
  const feedback=(node,pressed=false)=>node.props.style({pressed}).filter(Boolean);
- let node=render(false);assert.ok(!feedback(node).some(s=>s.backgroundColor));node.props.onFocus({target:{matches:()=>false}});node=render(false);assert.ok(!feedback(node).some(s=>s.outlineStyle==='solid'));node.props.onHoverIn({});node=render(false);assert.ok(feedback(node).some(s=>s.backgroundColor==='hover'));assert.ok(feedback(node,true).some(s=>s.backgroundColor==='pressed'));
+ let node=render(false);assert.equal(feedback(node).find(s=>s.borderRadius!==undefined).borderRadius,14);assert.ok(!feedback(node).some(s=>s.backgroundColor));node.props.onFocus({target:{matches:()=>false}});node=render(false);assert.ok(!feedback(node).some(s=>s.outlineStyle==='solid'));node.props.onHoverIn({});node=render(false);assert.ok(feedback(node).some(s=>s.backgroundColor==='hover'));assert.ok(feedback(node,true).some(s=>s.backgroundColor==='pressed'));
  node.props.onHoverOut({});node.props.onFocus({target:{matches:()=>true}});node=render(false);assert.ok(feedback(node).some(s=>s.outlineColor==='keyboard'));
  node=render(true);assert.ok(!feedback(node,true).some(s=>s.backgroundColor||s.outlineColor));
 });
 
 test('desktop more action appears on row hover or keyboard focus, while compact keeps it visible',()=>{
  let cursor=0;const states=[];const jsx=(type,props)=>({type,props});const result={exports:{}};
- const imports={'./layout-context':{},react:{useContext:()=>({cornerRadius:20}),useEffect(){},useRef(value){return {current:value}},useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Animated:{View:'AnimatedView',Value:class{constructor(value){this.value=value}}},Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
+ const imports={'./layout-context':{useControlRadius:()=>14},react:{useContext:()=>({cornerRadius:20}),useEffect(){},useRef(value){return {current:value}},useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],v=>{states[i]=v;}];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Animated:{View:'AnimatedView',Value:class{constructor(value){this.value=value}}},Platform:{OS:'web'}},'@getpaseo/plugin/client/ui':{}};
  new Function('require','exports',source)(name=>imports[name],result.exports);
  const render=compact=>{cursor=0;return result.exports.ActionRow({compact,children:'label',action:'more'});};
  const opacity=node=>node.props.children[2].props.style.opacity.value;

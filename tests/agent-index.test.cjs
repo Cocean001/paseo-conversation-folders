@@ -297,7 +297,7 @@ test('AutomaticTree branches make zero useAgents and zero useWorkspaces calls wh
       useWorkspaces: () => { workspaceCalls++; return []; },
       useWorkspace: ref => ({ project: { key: ref.key === 'w-1' ? 'p-1' : 'p-2' }, projectDisplayName: ref.key === 'w-1' ? 'Project 1' : 'Project 2', projectRootPath: '/p' }),
     },
-    './i18n': { t: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => String(a[i])) },
+    './layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},'./i18n': { t: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => String(a[i])) },
     './view-state': { useViewState: () => null, useBranchOpen: () => [true, () => {}] },
     '../shared/identity': { projectTile: () => ({ color: '#368080', letter: 'P' }) },
     './folder-add': { FolderAdd: 'FolderAdd' },
@@ -380,7 +380,7 @@ test('SidebarTabsView makes zero useAgents calls while member picker dialog is c
     '../shared/sidebar-tabs': tabsModel,
     './dropdown-menu': { DropdownMenu: 'DropdownMenu' },
     './visuals': { FeedbackPressable: 'Pressable', Glyph: 'Glyph', useMotion: v => v },
-    './i18n': { t: s => s },
+    './layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},'./i18n': { t: s => s },
     './view-state': { useViewState: () => null },
   });
 

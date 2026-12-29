@@ -1,4 +1,43 @@
 import { Linking, Platform } from 'react-native';
+
+// Phones in landscape and wide tablets can have a full-width layout but no mouse.
+type PointerQuery = {
+  matches: boolean;
+  addEventListener?(name:'change', fn:()=>void):void;
+  removeEventListener?(name:'change', fn:()=>void):void;
+};
+const pointer = Platform.OS === 'web'
+  ? (globalThis as unknown as { matchMedia?(query:string):PointerQuery }).matchMedia?.('(pointer: coarse)')
+  : undefined;
+export const hasCoarsePointer = () => pointer?.matches ?? false;
+export function watchPointer(change:()=>void) {
+  pointer?.addEventListener?.('change',change);
+  return () => pointer?.removeEventListener?.('change',change);
+}
+
+// Mobile browsers can shrink and pan the visual viewport without resizing the page.
+interface VisualViewport {
+  height: number;
+  offsetTop: number;
+  addEventListener(type:'resize'|'scroll',listener:()=>void): void;
+  removeEventListener(type:'resize'|'scroll',listener:()=>void): void;
+}
+const browserWindow = globalThis as unknown as { innerHeight:number; visualViewport?:VisualViewport };
+export function watchViewport(change:()=>void) {
+  const viewport = browserWindow.visualViewport;
+  viewport?.addEventListener('resize',change);
+  viewport?.addEventListener('scroll',change);
+  return () => {
+    viewport?.removeEventListener('resize',change);
+    viewport?.removeEventListener('scroll',change);
+  };
+}
+export function keyboardInset() {
+  const viewport = browserWindow.visualViewport;
+  return viewport ? Math.max(0, Math.round(browserWindow.innerHeight - viewport.height - viewport.offsetTop)) : 0;
+}
+export const viewportTop = () => Math.max(0, Math.round(browserWindow.visualViewport?.offsetTop ?? 0));
+
 /** Non-interactive host-document tooltip; never captures pointer or keyboard input. */
 export function showConversationTooltip(element: unknown, data: {title:string; host:string; path?:string; labels?:string}, colors: {surface1:string; border:string; foreground:string; foregroundMuted:string}, cornerRadius:number) {
   if (Platform.OS !== 'web') return () => {};

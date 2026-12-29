@@ -7,7 +7,7 @@ export const messages = defineTranslations({ resources: {
 
 // English source text is the key, so untranslated strings fall back to English unchanged.
 const zh: Record<string, string> = {
-  'Organize': '整理', 'Relations': '关系', 'Sidebar settings': '侧栏设置', 'This device': '仅此设备',
+  'Switch view': '切换视图', 'Organize': '整理', 'Relations': '关系', 'Sidebar settings': '侧栏设置', 'This device': '仅此设备',
   'Needs approval': '等待授权', 'Failed': '执行失败', 'To review': '待查看', 'Idle': '空闲', 'Ended': '已结束',
   'Linked tasks': '关联任务', 'Independent tasks': '独立任务', 'Subtasks of {0}': '「{0}」的子任务',
   'Text size': '对话字号', 'Row spacing': '行间距', 'Compact': '紧凑', 'Regular': '适中', 'Relaxed': '宽松',
@@ -22,6 +22,7 @@ const zh: Record<string, string> = {
   'Follow active conversation': '跟随当前对话', 'Live preview': '实时预览', 'Reset': '恢复默认',
   'Review dashboard': '检查数据面板', 'Check mobile layout': '检查手机布局',
   'Could not save. Close settings and try again.': '未能保存，请重新打开设置后再试。',
+  'Search…': '搜索…', 'Clear search': '清空搜索',
   'Untitled conversation': '未命名对话', 'Untitled workspace': '未命名工作区', 'Search conversations…': '搜索对话…',
   'Search full transcripts for “{0}”': '在全文中搜索“{0}”',
   'Lists are sorted automatically, so conversations keep their places. To arrange them by hand, choose View options → Sort by → Custom order.': '列表正按规则自动排序，对话会留在原位。想手动排列，请在“视图与筛选 → 排序”里选“自定义顺序”。',
@@ -81,7 +82,8 @@ const zh: Record<string, string> = {
   'Archive “{0}” and all its conversations? Running work will stop. Files stay on disk.': '归档“{0}”及其中所有对话？正在运行的任务会停止，文件仍保留在磁盘上。',
   'Archive “{0}”? Running work will stop. Other conversations in this workspace stay active.': '归档“{0}”？正在运行的任务会停止，这个工作区里的其他对话不受影响。',
   'Changes the workspace name. Conversation and project names stay the same.': '只改工作区名称，对话和项目名称不变。',
-  'Labels apply to the workspace and all its conversations.': '标签作用于整个工作区及其中所有对话。',
+  'Labels apply to the workspace and all its conversations.': '标签会显示在这个工作区的所有对话下。',
+  'This label is already on the workspace.': '这个工作区已有此标签。', 'Remove label {0}': '移除标签 {0}',
   'Delete permanently': '永久删除', 'Archive': '归档', 'Add label': '添加标签',
   'Add conversations': '添加对话', 'Choose conversations for “{0}”.': '为“{0}”选择对话。', 'Current layout': '当前布局', 'Original sources': '原始来源',
   'Move from your sidebar’s folders and projects.': '从侧栏现有的文件夹和项目中挑选。', 'Browse conversations by server and workspace.': '按服务器和工作区浏览对话。',

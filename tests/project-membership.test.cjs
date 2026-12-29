@@ -16,7 +16,7 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
   const queries = [];
   const context = { options: { ...policy.defaultConversationOptions, ...options }, foldersForHost: () => groups, unfiledOrder: () => [] };
   const imports = {
-    './i18n': { t: s=>s }, './view-state': { useViewState:()=>null, useBranchOpen:()=>[true,()=>{}] },
+    './layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},'./i18n': { t: s=>s }, './view-state': { useViewState:()=>null, useBranchOpen:()=>[true,()=>{}] },
     './steady': {useSteadyList:list=>list}, './touch-drag':{useTouchDrag:()=>null},
     '../shared/activity':{timeBucket:()=> 'today'}, '../shared/identity':{projectTile:()=>({letter:'P',color:'#555555'})},
     react: { useState(value) { const i = cursor++; if (!(i in states)) states[i] = value; return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }]; }, useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; }, useEffect() {} },
@@ -42,7 +42,7 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
       useSettings: () => ({ status: 'ready', values: { projects: {} }, revision: '1', save() { throw Error('Initial display must not write settings'); } }),
     },
     './conversation-view': { ConversationViewContext:{Provider:'Provider'}, useConversationView: () => context }, './visuals': { FeedbackPressable: 'Button', Reveal: 'Reveal', ActionRow: 'ActionRow', BranchIcon: 'BranchIcon', Disclosure: 'Disclosure' },
-    './web': { bindRowContextMenu: () => () => {} }, '../shared/conversations': policy, '../shared/model': model, '../shared/status': { aggregateStates: () => ({ state: 'idle' }), conversationState: () => 'idle', quietSubtask:()=>false },
+    './web': { touchMenu:()=>false, bindRowContextMenu: () => () => {} }, '../shared/conversations': policy, '../shared/model': model, '../shared/status': { aggregateStates: () => ({ state: 'idle' }), conversationState: () => 'idle', quietSubtask:()=>false },
   };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(require.resolve('../client/automatic-tree.tsx'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;

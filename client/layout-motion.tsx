@@ -14,7 +14,7 @@ interface MotionEnvironment {
   cancelAnimationFrame?(id: number): void;
   matchMedia?(query: string): { matches: boolean };
 }
-interface Move { before: Map<string, Bounds>; key: string; surface: string }
+interface Move { before: Map<string, Bounds>; key: string; surface: string; radius:number }
 export const conversationMotionKey = (hostId: string, agentId: string) => JSON.stringify(['conversation', hostId, agentId]);
 export const folderMotionKey = (source: { hostId: string; groupId: string; project?: { projectKey?: string } }) =>
   JSON.stringify([source.project?.projectKey ? 'project' : 'folder', source.hostId, source.project?.projectKey ?? source.groupId]);
@@ -49,7 +49,7 @@ export function createLayoutMotion(environment: MotionEnvironment = globalThis a
   function commit() {
     if (!pending) return;
     if (reduced()) { cancel(); return; }
-    const { before, key: moved, surface } = pending;
+    const { before, key: moved, surface, radius } = pending;
     // Ignore the saving indicator's render when a previous flight is paused mid-way.
     if (playing.size) {
       const current = measure(moved);
@@ -95,18 +95,18 @@ export function createLayoutMotion(environment: MotionEnvironment = globalThis a
         if (changes.every(change => parent!.contains!(change.element))) break;
         play(parent, [{ zIndex: 2 }, { zIndex: 2 }]);
       }
-      const card = { zIndex: 2, borderRadius: '6px', backgroundColor: surface };
+      const card = { zIndex: 2, borderRadius: radius + 'px', backgroundColor: surface };
       play(element, [
         { ...first, ...card, boxShadow: '0 3px 12px rgba(0,0,0,0.16)' },
         { ...card, offset: 0.9 },
-        { ...last, zIndex: 2, borderRadius: '6px', backgroundColor: 'transparent', boxShadow: '0 0 0 rgba(0,0,0,0)' },
+        { ...last, zIndex: 2, borderRadius: radius + 'px', backgroundColor: 'transparent', boxShadow: '0 0 0 rgba(0,0,0,0)' },
       ]);
     }
   }
 
-  async function move(key: string, save: () => Promise<boolean>, surface: string) {
+  async function move(key: string, save: () => Promise<boolean>, surface: string, radius = 6) {
     if (reduced() || !rows.has(key)) { cancel(); return save(); }
-    const transaction = { key, before: measure(key), surface };
+    const transaction = { key, before: measure(key), surface, radius };
     if (frame !== undefined) environment.cancelAnimationFrame?.(frame);
     frame = undefined;
     for (const animation of playing) animation.pause?.();

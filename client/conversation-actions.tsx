@@ -1,4 +1,4 @@
-import { LayoutContext } from './layout-context';
+import { controlRadius, LayoutContext } from './layout-context';
 import { ActionDialog } from './action-dialog';
 import { showConversationTooltip, isSidebarDragging, touchMenu } from './web';
 import { activityTime } from '../shared/activity';
@@ -24,10 +24,10 @@ function subscribeMinute(listener: () => void) {
   if (!minuteTimer) { minuteNow = Date.now(); minuteTimer = setInterval(() => { minuteNow = Date.now(); minuteListeners.forEach(notify => notify()); }, 60_000); }
   return () => { minuteListeners.delete(listener); if (!minuteListeners.size && minuteTimer) { clearInterval(minuteTimer); minuteTimer = null; } };
 }
-function ActivityText({ reference, color }: { reference: AgentRef; color: string }) {
+function ActivityText({ reference, color, centered }: { reference: AgentRef; color: string; centered?:boolean }) {
   const now = useSyncExternalStore(subscribeMinute, () => minuteNow);
   const activity = useAgent(reference, a => activityTime(a.lastActivityAt, now)) || '';
-  return <Text selectable={false} accessibilityLabel={activity ? `Last activity ${activity}` : undefined} numberOfLines={1} style={{color,fontSize:11,paddingRight:8}}>{timeLabel(activity)}</Text>;
+  return <Text selectable={false} accessibilityLabel={activity ? `Last activity ${activity}` : undefined} numberOfLines={1} style={{color,fontSize:11,paddingRight:centered?0:8}}>{timeLabel(activity)}</Text>;
 }
 /** Actions stay attached to the conversation's source host, including mixed-host folders. */
 export function ConversationActions({ reference, view, ownerHost: providedOwnerHost, children }: { reference: AgentRef; view: PluginSidebarViewProps; ownerHost?: string | null; children(openMenu: () => void, labels: readonly string[]): ReactNode }) {
@@ -67,8 +67,8 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
     const timer = setTimeout(() => { hideTooltip.current = showConversationTooltip(row.current, { title, host:hostName, path:workspace?.directory, labels:labelText }, c, cornerRadius); }, 650);
     return () => { clearTimeout(timer); hideTooltip.current(); };
   }, [hovered, anchor, dialog, view.layout.compact, view.layout.platform, title, hostName, workspace?.directory, labelText, c, cornerRadius]);
-  // Touch rows have no menu button; long-press anchors the menu under the row instead.
-  const open = () => { if (isSidebarDragging(row.current)) return; (more.current ?? row.current)?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-MENU_WIDTH,y:y+height+4})); };
+  const touch = touchMenu(view);
+  const open = () => { if (isSidebarDragging(row.current)) return; (more.current ?? row.current)?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-MENU_WIDTH,y:y+height+4,above:y-4})); };
   const edit = (kind: Dialog) => { setError(null); setDraft(kind === 'rename-agent' ? title : kind === 'rename' ? workspace?.title || workspace?.name || '' : ''); setDialog(kind); };
   async function run(action: () => Promise<unknown>) {
     if (pending.current) return;
@@ -104,8 +104,10 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
     { id: 'delete-agent', separatorBefore: true, label: t('Delete conversation…'), danger: true, disabled: !agent || busy || ownerHost !== reference.hostId, onSelect: () => edit('delete-agent') },
   ];
   const close = () => { if (!pending.current) { setDialog(null); setError(null); } };
+  const duplicateLabel = dialog === 'labels' && !!workspace?.labels.includes(draft.trim());
+  const cannotSubmit = busy || duplicateLabel || ((dialog === 'rename-agent' || dialog === 'labels') && !draft.trim());
   const submit = () => {
-    if (!dialog || ((dialog === 'rename-agent' || dialog === 'labels') && !draft.trim())) return;
+    if (!dialog || cannotSubmit) return;
     void run(async () => {
       if (dialog === 'delete-agent') {
         await removeConversation({ hostId: reference.hostId, agentId: reference.id, confirmAgentId: reference.id });
@@ -130,14 +132,23 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
       }
     });
   };
+  const radius = controlRadius(cornerRadius);
+  const buttonStyle = {minHeight:touch?44:38,paddingHorizontal:16,alignItems:'center',justifyContent:'center',flexDirection:'row',gap:6} as const;
+  const primary = editingName && !cannotSubmit;
+  const confirmColor = dialog === 'delete-agent' ? c.statusDanger : primary ? c.accentForeground : cannotSubmit ? c.foregroundMuted : c.foreground;
   const time = <ActivityText reference={reference} color={c.foregroundMuted} />;
   const contextEvents = view.layout.platform === 'web' ? {
     onContextMenu: (event: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }) => { event.preventDefault(); event.stopPropagation(); setAnchor({ x:event.clientX, y:event.clientY }); },
     onKeyDown: (event: { key: string; shiftKey: boolean; preventDefault(): void; stopPropagation(): void }) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); event.stopPropagation(); row.current?.measureInWindow((x,y,width,height) => setAnchor({x:x+width-MENU_WIDTH,y:y+height})); } },
   } : {};
   return <View ref={row} style={{ minWidth: 0, paddingVertical: 2 }} onPointerEnter={event => { if(event.nativeEvent.pointerType !== 'touch')setHovered(true); }} onPointerLeave={() => setHovered(false)} {...contextEvents}>
-    {/* Touch screens, tablets included, have no hover: rows show the time and long-press opens the menu. */}
-    <ActionRow idleAction={touchMenu(view) ? undefined : time} selected={view.active.agent?.key === reference.key} theme={view.theme} compact={view.layout.compact} active={!!anchor} persistent={!!anchor} action={touchMenu(view) ? time : <View style={{flexDirection:'row',alignItems:'center'}}>
+    <ActionRow idleAction={touch ? undefined : time} selected={view.active.agent?.key === reference.key} theme={view.theme} compact={touch} active={!!anchor} persistent={!!anchor} action={touch ?
+      <FeedbackPressable theme={view.theme} focusRef={more} accessibilityRole="button" accessibilityLabel={t('More actions')+' · '+title}
+        accessibilityState={{expanded:!!anchor,disabled:busy}} disabled={busy} onPress={open}
+        style={{width:44,minHeight:44,alignItems:'center',justifyContent:'center',gap:1}}>
+        <Glyph name="Ellipsis" size={19} color={c.foreground}/>
+        <ActivityText reference={reference} color={c.foregroundMuted} centered/>
+      </FeedbackPressable> : <View style={{flexDirection:'row',alignItems:'center'}}>
       <FeedbackPressable theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`Archive ${title}`} disabled={busy || !agent} onPress={() => edit('archive-agent')} style={{width:24,minHeight:30,alignItems:'center',justifyContent:'center'}}><Glyph name="archive" size={14} color={c.foregroundMuted} /></FeedbackPressable>
       <FeedbackPressable focusRef={more} theme={view.theme} hoverBackground="transparent" accessibilityRole="button" accessibilityLabel={`More actions for ${title}`} accessibilityState={{ expanded:!!anchor, disabled:busy }} disabled={busy} onPress={open} onLongPress={open} style={{ width:24, minHeight:30, alignItems:'center', justifyContent:'center' }}><Glyph name="moreVertical" size={13} color={c.foregroundMuted} /></FeedbackPressable>
     </View>}>
@@ -147,15 +158,37 @@ export function ConversationActions({ reference, view, ownerHost: providedOwnerH
     {error && !dialog && <Text accessibilityRole="alert" style={{color:c.statusDanger,fontSize:11,padding:8}}>{error}</Text>}
     <ActionDialog view={view} busy={busy} close={close} initialFocus={editingName ? nameInput : undefined} title={dialog === 'rename-agent' ? t('Rename conversation') : dialog === 'rename' ? t('Rename workspace') : dialog === 'labels' ? t('Workspace labels') : dialog === 'archive-workspace' ? t('Archive workspace?') : dialog === 'delete-agent' ? t('Delete conversation permanently?') : t('Archive conversation?')} open={dialog !== null}>
         {editingName ? <>
-          {dialog === 'labels' && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{workspace?.labels.map(label => <FeedbackPressable key={label} theme={view.theme} disabled={busy} accessibilityLabel={`Remove label ${label}`} onPress={() => { void run(async () => { await workspaceHandle().setLabel(label,{assigned:false}); }); }} style={{padding:8,backgroundColor:c.surface1}}><Text style={{color:c.foreground,fontSize:12}}>{label} ×</Text></FeedbackPressable>)}</View>}
-          <TextInput ref={nameInput} selectTextOnFocus accessibilityLabel={dialog === 'rename-agent' ? 'Conversation name' : dialog === 'rename' ? 'Workspace name' : 'New workspace label'} autoFocus={view.layout.platform !== 'web'} value={draft} onChangeText={setDraft} editable={!busy} maxLength={120} onSubmitEditing={submit} placeholder={dialog === 'rename-agent' ? t('Conversation name') : dialog === 'rename' ? t('Default workspace name') : t('Label name')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,backgroundColor:c.surface1,padding:10,borderRadius:5,minHeight:40}} />
+          {dialog === 'labels' && !!workspace?.labels.length && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+            {workspace.labels.map(label => <FeedbackPressable key={label} theme={view.theme} disabled={busy}
+              accessibilityRole="button" accessibilityLabel={t('Remove label {0}',label)} hoverBackground={c.surface2}
+              onPress={() => { void run(() => workspaceHandle().setLabel(label,{assigned:false})); }}
+              style={{minHeight:touch?44:32,maxWidth:'100%',paddingHorizontal:11,gap:6,flexDirection:'row',alignItems:'center',
+                borderWidth:1,borderColor:c.border,backgroundColor:c.surface1}}>
+              <Glyph name="tag" color={c.foregroundMuted} size={13}/>
+              <Text numberOfLines={1} style={{color:c.foreground,fontSize:13,flexShrink:1}}>{label}</Text>
+              <Glyph name="close" color={c.foregroundMuted} size={13}/>
+            </FeedbackPressable>)}
+          </View>}
+          <TextInput ref={nameInput} selectTextOnFocus accessibilityLabel={dialog === 'rename-agent' ? 'Conversation name' : dialog === 'rename' ? 'Workspace name' : 'New workspace label'} autoFocus={touch} value={draft} onChangeText={setDraft} editable={!busy} maxLength={120} onSubmitEditing={submit} placeholder={dialog === 'rename-agent' ? t('Conversation name') : dialog === 'rename' ? t('Default workspace name') : t('Label name')} placeholderTextColor={c.foregroundMuted} style={{color:c.foreground,backgroundColor:c.surface1,paddingHorizontal:13,paddingVertical:10,borderRadius:radius,minHeight:touch?46:42,fontSize:touch?16:14}} />
         </> : <Text style={{color:c.foreground,fontSize:13}}>{dialog === 'delete-agent' ? t('Permanently delete “{0}” and its conversation history? Running work will stop. This cannot be undone. Workspace files and other conversations stay unchanged.', title) : dialog === 'archive-workspace' ? t('Archive “{0}” and all its conversations? Running work will stop. Files stay on disk.', workspace?.title || workspace?.name || t('Workspace')) : t('Archive “{0}”? Running work will stop. Other conversations in this workspace stay active.', title)}</Text>}
         {dialog === 'rename' && <Text style={{color:c.foregroundMuted,fontSize:11}}>{t('Changes the workspace name. Conversation and project names stay the same.')}</Text>}
-        {dialog === 'labels' && <Text style={{color:c.foregroundMuted,fontSize:11}}>{t('Labels apply to the workspace and all its conversations.')}</Text>}
+        {dialog === 'labels' && <Text accessibilityLiveRegion="polite" style={{color:duplicateLabel?c.statusWarning:c.foregroundMuted,fontSize:12,lineHeight:17}}>
+          {t(duplicateLabel?'This label is already on the workspace.':'Labels apply to the workspace and all its conversations.')}
+        </Text>}
         {error && <Text accessibilityRole="alert" style={{color:c.statusDanger,fontSize:12}}>{error}</Text>}
-        <View style={{flexDirection:'row',justifyContent:'flex-end',gap:8}}>
-          <FeedbackPressable theme={view.theme} disabled={busy} onPress={close} accessibilityLabel="Cancel conversation action" style={{padding:10}}><Text style={{color:c.foregroundMuted}}>{t('Cancel')}</Text></FeedbackPressable>
-          <FeedbackPressable theme={view.theme} disabled={busy || (dialog === 'labels' || dialog === 'rename-agent') && !draft.trim()} accessibilityLabel="Confirm conversation action" accessibilityState={{busy,disabled:busy || (dialog === 'labels' || dialog === 'rename-agent') && !draft.trim()}} onPress={submit} style={{padding:10,backgroundColor:c.surface2,borderRadius:5}}><Text style={{color:dialog === 'delete-agent' ? c.statusDanger : c.foreground}}>{busy ? t('Saving…') : dialog === 'delete-agent' ? t('Delete permanently') : dialog?.startsWith('archive') ? t('Archive') : dialog === 'labels' ? t('Add label') : t('Save')}</Text></FeedbackPressable>
+        <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:8,marginTop:4}}>
+          <FeedbackPressable theme={view.theme} accessibilityRole="button" disabled={busy} onPress={close}
+            accessibilityLabel="Cancel conversation action" hoverBackground={c.surface1}
+            style={{...buttonStyle,borderWidth:1,borderColor:c.border}}>
+            <Text style={{color:c.foreground,fontSize:14}}>{t('Cancel')}</Text>
+          </FeedbackPressable>
+          <FeedbackPressable theme={view.theme} accessibilityRole="button" disabled={cannotSubmit}
+            accessibilityLabel="Confirm conversation action" accessibilityState={{busy,disabled:cannotSubmit}} onPress={submit}
+            hoverBackground={primary?c.accent:c.border}
+            style={{...buttonStyle,backgroundColor:primary?c.accent:cannotSubmit?c.surface1:c.surface2,opacity:cannotSubmit?0.72:1}}>
+            {dialog==='labels' && !busy && <Glyph name="plus" size={14} color={confirmColor}/>}
+            <Text style={{color:confirmColor,fontSize:14,fontWeight:'600'}}>{busy ? t('Saving…') : dialog === 'delete-agent' ? t('Delete permanently') : dialog?.startsWith('archive') ? t('Archive') : dialog === 'labels' ? t('Add label') : t('Save')}</Text>
+          </FeedbackPressable>
         </View>
     </ActionDialog>
   </View>;

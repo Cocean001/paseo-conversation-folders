@@ -1,3 +1,4 @@
+import { useControlRadius } from './layout-context';
 import { useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
 import { useAgent, useAgents, useHosts, useWorkspaces, useSettings, type AgentRef, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
@@ -31,7 +32,7 @@ function CurrentBranch({ branch, expanded, toggleOpen, references, group, hostId
   const choices = useAgents({ where: agent => references.some(ref => ref.hostId === agent.hostId && ref.id === agent.id) && branch.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id) && !containsMember(group.agentIds, hostId, agent.hostId, agent.id), orderBy: conversationOrder(options, branch.members.map(member => memberId(hostId, member.hostId, member.agentId)), hostId) });
   const allSelected = choices.length > 0 && choices.every(ref => selected.some(item => item.key === ref.key));
   return <View>
-    <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Current: ${title}`} accessibilityState={{expanded:open,disabled:busy}} disabled={busy} onPress={()=>toggleOpen(branch.id)} style={{minHeight:40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8}}>
+    <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Current: ${title}`} accessibilityState={{expanded:open,disabled:busy}} disabled={busy} onPress={()=>toggleOpen(branch.id)} style={{minHeight:view.layout.compact || view.layout.platform !== 'web' ? 44 : 40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8}}>
       <Disclosure open={open} color={c.foregroundMuted}/>
       {custom?.image?<Image source={{uri:custom.image}} style={{width:16,height:16,borderRadius:3}}/>:<Glyph name={custom?.icon||branch.icon} color={custom?.color||c.foregroundMuted} size={16}/>}
       <Text numberOfLines={1} style={{color:c.foreground,fontSize:12,flex:1}}>{title}</Text><Text style={{color:c.foregroundMuted,fontSize:11}}>{choices.length}</Text>
@@ -54,13 +55,14 @@ export function FolderAdd({ hostId, group, view }: { hostId: string; group: Grou
   const [plusHovered, setPlusHovered] = useState(false);
   const plusHighlight = useMotion(plusHovered ? 1 : 0);
   return <>
-    <FeedbackPressable theme={view.theme} hoverBackground="transparent" onHoverIn={() => setPlusHovered(true)} onHoverOut={() => setPlusHovered(false)} onFocus={() => setPlusHovered(true)} onBlur={() => setPlusHovered(false)} accessibilityRole="button" accessibilityLabel={`Add conversations to ${group.name}`} disabled={!addConversations} onPress={() => { openedRevision.current = revision; setOpen(true); }} style={{ width: view.layout.compact ? 44 : 32, minHeight: view.layout.compact ? 44 : 36, alignItems: 'center', justifyContent: 'center', position: 'relative' }}><Animated.View pointerEvents="none" style={{position:'absolute',width:24,height:24,borderRadius:5,backgroundColor:c.surface2,opacity:plusHighlight}} /><Glyph name="plus" color={c.foregroundMuted} /></FeedbackPressable>
+    <FeedbackPressable theme={view.theme} hoverBackground="transparent" onHoverIn={() => setPlusHovered(true)} onHoverOut={() => setPlusHovered(false)} onFocus={() => setPlusHovered(true)} onBlur={() => setPlusHovered(false)} accessibilityRole="button" accessibilityLabel={`Add conversations to ${group.name}`} disabled={!addConversations} onPress={() => { openedRevision.current = revision; setOpen(true); }} style={{ width: view.layout.compact || view.layout.platform !== 'web' ? 44 : 32, minHeight: view.layout.compact || view.layout.platform !== 'web' ? 44 : 36, alignItems: 'center', justifyContent: 'center', position: 'relative' }}><Animated.View pointerEvents="none" style={{position:'absolute',width:24,height:24,borderRadius:5,backgroundColor:c.surface2,opacity:plusHighlight}} /><Glyph name="plus" color={c.foregroundMuted} /></FeedbackPressable>
     {open && <FolderAddDialog hostId={hostId} group={group} view={view} openedRevision={openedRevision.current} onClose={() => setOpen(false)} />}
   </>;
 }
 
 function FolderAddDialog({ hostId, group, view, openedRevision, onClose }: { hostId: string; group: Group; view: PluginSidebarViewProps; openedRevision?: string; onClose(): void }) {
   const { addConversations, pickerTree: providedPickerTree, getPickerTree } = useConversationView();
+  const radius = useControlRadius();
   const pickerTree = providedPickerTree ?? getPickerTree?.() ?? [];
   const hosts = useHosts();
   const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName || undefined }) });
@@ -75,23 +77,23 @@ function FolderAddDialog({ hostId, group, view, openedRevision, onClose }: { hos
   const pending = useRef(false);
   const close = () => { if (!pending.current) onClose(); };
   const c = view.theme.colors;
-  const button = (label: string, action: () => void, disabled = busy) => <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={action} style={{ minHeight: 40, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: c.surface1, borderRadius: 5 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{label === 'Cancel adding conversations' ? t('Cancel') : label === 'Add selected conversations' ? selected.length ? t('Add {0} conversations', selected.length) : t('Add conversations') : label === 'Adding conversations…' ? t('Adding conversations…') : label}</Text></FeedbackPressable>;
+  const button = (label: string, action: () => void, disabled = busy) => <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={action} style={{ minHeight: view.layout.compact || view.layout.platform !== 'web' ? 44 : 40, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: c.surface1, borderRadius: 5 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{label === 'Cancel adding conversations' ? t('Cancel') : label === 'Add selected conversations' ? selected.length ? t('Add {0} conversations', selected.length) : t('Add conversations') : label === 'Adding conversations…' ? t('Adding conversations…') : label}</Text></FeedbackPressable>;
   return <ActionDialog open title={t('Add conversations')} busy={busy} close={close} view={view}>
       <Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Choose conversations for “{0}”.', group.name)}</Text>
-      <View accessibilityRole="tablist" style={{flexDirection:'row',padding:3,gap:3,borderRadius:6,backgroundColor:c.surface1}}>
-        {([['current',t('Current layout')],['original',t('Original sources')]] as const).map(([value,label])=><FeedbackPressable key={value} theme={view.theme} accessibilityRole="tab" accessibilityLabel={label} aria-selected={pickerView===value} accessibilityState={{selected:pickerView===value,disabled:busy}} disabled={busy} onPress={()=>setPickerView(value)} style={{flex:1,minHeight:36,alignItems:'center',justifyContent:'center',borderRadius:4,backgroundColor:pickerView===value?c.surface2:undefined}}><Text style={{color:pickerView===value?c.foreground:c.foregroundMuted,fontSize:12}}>{label}</Text></FeedbackPressable>)}
+      <View accessibilityRole="tablist" style={{flexDirection:'row',padding:3,gap:3,borderRadius:radius,backgroundColor:c.surface1}}>
+        {([['current',t('Current layout')],['original',t('Original sources')]] as const).map(([value,label])=><FeedbackPressable key={value} theme={view.theme} accessibilityRole="tab" accessibilityLabel={label} aria-selected={pickerView===value} accessibilityState={{selected:pickerView===value,disabled:busy}} disabled={busy} onPress={()=>setPickerView(value)} style={{flex:1,minHeight:view.layout.compact || view.layout.platform !== 'web' ? 44 : 36,alignItems:'center',justifyContent:'center',borderRadius:4,backgroundColor:pickerView===value?c.surface2:undefined}}><Text style={{color:pickerView===value?c.foreground:c.foregroundMuted,fontSize:12}}>{label}</Text></FeedbackPressable>)}
       </View>
       <Text style={{color:c.foregroundMuted,fontSize:11}}>{pickerView==='current'?t('Move from your sidebar’s folders and projects.'):t('Browse conversations by server and workspace.')}</Text>
-      {pickerView==='current'?<View style={{borderWidth:1,borderColor:c.border,borderRadius:6,overflow:'hidden'}}>
+      {pickerView==='current'?<View style={{borderWidth:1,borderColor:c.border,borderRadius:radius,overflow:'hidden'}}>
         {pickerTree.map(branch=><CurrentBranch key={branch.id} branch={branch} expanded={expanded} toggleOpen={id=>setExpanded(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next})} references={buckets.flatMap(bucket=>bucket.items)} group={group} hostId={hostId} selected={selected} changeSelection={setSelected} busy={busy} view={view}/>)}
         {!pickerTree.length&&<Text style={{color:c.foregroundMuted,padding:12,fontSize:12}}>{t('No conversations in the current layout. Browse Original sources.')}</Text>}
-      </View>:<View style={{borderWidth:1,borderColor:c.border,borderRadius:6,overflow:'hidden'}}>
+      </View>:<View style={{borderWidth:1,borderColor:c.border,borderRadius:radius,overflow:'hidden'}}>
         {hosts.map(host => {
           const expanded = sourceHost === host.serverId;
           const offline = !!host.status && host.status !== 'online';
           const hostWorkspaces = workspaces.filter(workspace=>workspace.items.some(ref=>ref.hostId===host.serverId));
           return <View key={host.serverId}>
-            <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Server: ${host.label}`} accessibilityState={{expanded,disabled:offline||busy}} disabled={offline||busy} onPress={()=>{setSourceHost(expanded?null:host.serverId);setWorkspaceKey(null)}} style={{minHeight:40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:c.surface1}}>
+            <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Server: ${host.label}`} accessibilityState={{expanded,disabled:offline||busy}} disabled={offline||busy} onPress={()=>{setSourceHost(expanded?null:host.serverId);setWorkspaceKey(null)}} style={{minHeight:view.layout.compact || view.layout.platform !== 'web' ? 44 : 40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:c.surface1}}>
               <Disclosure open={expanded} color={c.foregroundMuted}/><Glyph name="server" color={c.foregroundMuted}/><Text style={{color:c.foreground,fontSize:12,flex:1}}>{host.label}</Text><Text style={{color:c.foregroundMuted,fontSize:11}}>{offline?t('Offline'):t('{0} workspaces',hostWorkspaces.length)}</Text>
             </FeedbackPressable>
             {expanded && hostWorkspaces.map(workspace=>{
@@ -99,7 +101,7 @@ function FolderAddDialog({ hostId, group, view, openedRevision, onClose }: { hos
               const choices=buckets.filter(bucket=>bucket.key===workspace.key).flatMap(bucket=>bucket.items).filter(ref=>ref.hostId===host.serverId&&!containsMember(group.agentIds,hostId,ref.hostId,ref.id));
               const allSelected=choices.length>0&&choices.every(ref=>selected.some(item=>item.key===ref.key));
               return <View key={workspace.key} style={{marginLeft:16}}>
-                <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Workspace: ${workspace.title || 'Untitled workspace'}`} accessibilityState={{expanded:workspaceOpen}} disabled={busy} onPress={()=>setWorkspaceKey(workspaceOpen?null:workspace.key)} style={{minHeight:40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8}}>
+                <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Workspace: ${workspace.title || 'Untitled workspace'}`} accessibilityState={{expanded:workspaceOpen}} disabled={busy} onPress={()=>setWorkspaceKey(workspaceOpen?null:workspace.key)} style={{minHeight:view.layout.compact || view.layout.platform !== 'web' ? 44 : 40,paddingHorizontal:10,flexDirection:'row',alignItems:'center',gap:8}}>
                   <Disclosure open={workspaceOpen} color={c.foregroundMuted}/><Glyph name="folder" color={c.foregroundMuted}/><Text style={{color:c.foreground,fontSize:12,flex:1}}>{workspace.title || t('Untitled workspace')}</Text><Text style={{color:c.foregroundMuted,fontSize:11}}>{choices.length}</Text>
                 </FeedbackPressable>
                 {workspaceOpen && <View style={{marginLeft:24,paddingRight:8,paddingBottom:8}}>

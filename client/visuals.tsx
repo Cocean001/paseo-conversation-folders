@@ -1,5 +1,5 @@
-import { LayoutContext } from './layout-context';
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useControlRadius } from './layout-context';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, View, Image, Text } from 'react-native';
 import { Icon } from '@getpaseo/plugin/client/ui';
 
@@ -172,10 +172,11 @@ export function EntryReveal({ open, height, children }: { open: boolean; height:
 const hoverMotion = (globalThis as unknown as {matchMedia?:(query:string)=>{matches:boolean}}).matchMedia?.('(prefers-reduced-motion: reduce)');
 
 /** Local button feedback using the host palette; keeps native press and keyboard behavior. */
-export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOut, onFocus, onBlur, focusRef, hoverBackground, cornerRadius = 5, ...props }: import('react-native').PressableProps & { theme: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; focusRef?: import('react').Ref<View>; hoverBackground?: string; cornerRadius?: number }) {
+export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOut, onFocus, onBlur, focusRef, hoverBackground, cornerRadius, ...props }: import('react-native').PressableProps & { theme: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; focusRef?: import('react').Ref<View>; hoverBackground?: string; cornerRadius?: number }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const c = theme.colors;
+  const radius = useControlRadius();
   return <Pressable {...props} ref={focusRef} disabled={disabled}
     onHoverIn={event => { setHovered(true); onHoverIn?.(event); }}
     onHoverOut={event => { setHovered(false); onHoverOut?.(event); }}
@@ -183,9 +184,11 @@ export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOu
     onBlur={event => { setFocused(false); onBlur?.(event); }}
     style={state => {
       const base = typeof style === 'function' ? style(state) : style;
-      return [base, { borderRadius: cornerRadius, ...(Platform.OS === 'web' ? { outlineStyle: 'none',
+      return [base, { borderRadius: cornerRadius ?? radius, ...(Platform.OS === 'web' ? { outlineStyle: 'none',
         ...(!hoverMotion?.matches && hoverBackground !== 'transparent' ? {transitionProperty:'background-color',transitionDuration:'120ms',transitionTimingFunction:'ease-out'} : {}) } : {}) } as import('react-native').ViewStyle, !disabled && (hovered || focused || state.pressed) && {
-        backgroundColor: hoverBackground === 'transparent' ? 'transparent' : state.pressed ? c.surface2 : hoverBackground || c.surface1,
+        backgroundColor: hoverBackground === 'transparent' ? 'transparent' :
+          state.pressed && hoverBackground !== c.accent ? c.surface2 : hoverBackground || c.surface1,
+        ...(hoverBackground === c.accent && c.accent ? {opacity:state.pressed ? 0.78 : 0.92} : {}),
       }, !disabled && focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 1, outlineOffset: -1, outlineColor: c.foregroundMuted } as import('react-native').ViewStyle];
     }} />;
 }
@@ -194,7 +197,7 @@ export function FeedbackPressable({ theme, style, disabled, onHoverIn, onHoverOu
 export function ActionRow({ children, action, idleAction, persistent = false, compact = false, theme, active = false, selected = false, hoverBackground }: { idleAction?: ReactNode; selected?: boolean; hoverBackground?: string; children: ReactNode; action: ReactNode; persistent?: boolean; compact?: boolean; theme?: import('@getpaseo/plugin/client').PluginSidebarViewProps['theme']; active?: boolean }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const radius = Math.round(useContext(LayoutContext).cornerRadius * 0.7);
+  const radius = useControlRadius();
   const visible = compact || Platform.OS !== 'web' || hovered || focused || persistent;
   // The sidebar itself is painted surface2, so rows highlight with the border tone: full when selected, lighter on hover.
   const highlight = useMotion(active || selected ? 1 : hovered || focused ? 0.55 : 0);

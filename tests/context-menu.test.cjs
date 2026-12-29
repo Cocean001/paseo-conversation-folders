@@ -3,10 +3,13 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const ts=require('typescript');
 const source=ts.transpileModule(fs.readFileSync(require.resolve('../client/context-menu.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-function harness(height=800,compact=false,nested=false,platform='ios',cornerRadius=20,width=390,x=388){
+const layoutContext={};
+const layoutSource=ts.transpileModule(fs.readFileSync(require.resolve('../client/layout-context.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+new Function('require','exports',layoutSource)(name=>({react:{createContext:()=>({})},'react-native':{StatusBar:{currentHeight:24}},'../shared/settings':{sidebarLayout:{schema:{parse:()=>({})}}}})[name],layoutContext);
+function harness(height=800,compact=false,nested=false,platform='web',cornerRadius=20,width=390,x=388){
  let cursor=0,states=[],closed=0,chosen=0,focused=[];
  const jsx=(type,props)=>({type,props});
- const imports={'./layout-context':{},react:{useContext:()=>({cornerRadius}),useEffect(){},useRef(value){const i=cursor++;if(!(i in states))states[i]={current:value};return states[i];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',ScrollView:'ScrollView',Text:'Text',Modal:'Modal',Pressable:'Pressable',Animated:{View:'AnimatedView'},useWindowDimensions:()=>({width,height})},'./visuals':{FeedbackPressable:'Button',Glyph:'Glyph',useMotion:()=>1}};
+ const imports={'./layout-context':layoutContext,react:{useContext:()=>({cornerRadius}),useEffect(){},useRef(value){const i=cursor++;if(!(i in states))states[i]={current:value};return states[i];}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',ScrollView:'ScrollView',Text:'Text',Modal:'Modal',Pressable:'Pressable',Animated:{View:'AnimatedView'},useWindowDimensions:()=>({width,height})},'./visuals':{FeedbackPressable:'Button',Glyph:'Glyph',useMotion:()=>1}};
  const mod={exports:{}};new Function('require','exports',source)(name=>imports[name],mod.exports);
  const actions=[{id:'rename',label:'Rename',onSelect(){chosen++;}},{id:'disabled',label:'Unavailable',disabled:true,onSelect(){}},{id:'collapse',icon:'ChevronUp',separatorBefore:true,label:'Collapse',onSelect(){}}];
  let returned=0;
@@ -37,7 +40,7 @@ test('group dividers and nested icons fit a compact scrollable menu',()=>{
  assert.equal(harness(800,false,true).menu.props.children[0].props.children.props.cornerRadius,13);
 });
 test('tab dropdown flips above the tab and keyboard can navigate a submenu without closing',()=>{
- const h=harness(800,false,true);
+ const h=harness(800,false,true,'ios');
  assert.equal(h.menu.props.style.top + h.menu.props.style.height,740);
  const key=key=>h.body.props.onKeyDown({key,preventDefault(){},stopPropagation(){}});
  key('ArrowRight');assert.equal(h.chosen(),1);
@@ -50,11 +53,34 @@ test('web Escape pops only one menu level across keydown and Modal keyup',()=>{
  assert.equal(h.returned(),0);
  h.tree.props.onRequestClose();assert.equal(h.returned(),1);assert.equal(h.closed(),0);
 });
+test('phone menus stay within the viewport and native tablets use touch-sized single panels',()=>{
+ for(const width of [320,390]){
+  const h=harness(340,true,false,'web',20,width,299);
+  assert.equal(h.menu.props.style.top+h.menu.props.style.height,332);
+  assert.equal(h.menu.props.style.left,(width-h.menu.props.style.width)/2);
+  assert.equal(h.items[0].props.style.height,44);
+ }
+ const tablet=harness(800,false,true,'ios',20,1024);
+ assert.equal(tablet.items[0].props.style.height,44);assert.equal(tablet.body.props.children[2],false);
+});
+test('Android menus leave room for system navigation even after rotation',()=>{
+ for(const [width,height] of [[360,640],[640,360],[360,200]]){
+  const {style}=harness(height,true,false,'android',20,width).menu.props;
+  assert.ok(style.top>=32 && style.top+style.height<=height-56);
+ }
+});
 test('zero radius applies to the menu and hover surfaces without negative inner radii',()=>{
  for(const radius of [0,4,12,24]) {
   const h=harness(800,false,true,'web',radius);
   assert.equal(h.menu.props.style.borderRadius,radius);
   assert.equal(h.items[0].props.cornerRadius,Math.max(0,radius-7));
+ }
+});
+test('a portrait anchor cannot put a menu below the new landscape viewport',()=>{
+ for(const platform of ['ios','android','web']) {
+  const h=harness(390,false,true,platform,20,844,201);
+  const {top,height}=h.menu.props.style;
+  assert.ok(top>=8 && top+height<=382);
  }
 });
 test('desktop flyout keeps the parent visible, flips at the edge, and collapses on small screens',()=>{
