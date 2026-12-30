@@ -12,6 +12,16 @@ test('reorder a conversation before another', () => { assert.deepEqual(moveAgent
 test('move to ungrouped', () => { const next = moveAgent(initial(), '1', null); assert.deepEqual(next.ungroupedOrder, ['4', '1']); assert.deepEqual(next.groups[0].agentIds, ['2']); });
 test('invalid destination never loses membership', () => { const s = initial(); assert.equal(moveAgent(s, '1', 'missing'), s); });
 test('drop onto itself is a no-op', () => { const s = initial(); assert.equal(moveAgent(s, '1', 'a', '1'), s); });
+test('a drag beside a new server folder stays on the same side of the chat list',()=>{
+ const {insertFolder,relocateGroup}=moduleObject.exports;
+ const before=initial();
+ const added=insertFolder(before,{id:'new',name:'New',agentIds:[],leading:true});
+ const moved=relocateGroup(added,'b',{parentId:null,siblingId:'new',position:'before'});
+ assert.deepEqual(moved.groups.filter(g=>g.leading).map(g=>g.id),['b','new']);
+ assert.deepEqual(before,initial());
+ const after=relocateGroup(moved,'new',{parentId:null,siblingId:'a',position:'after'});
+ assert.deepEqual(after.groups.filter(g=>!g.leading).map(g=>g.id),['a','new']);
+});
 test('move group', () => { assert.deepEqual(moveGroup(initial(), 'b', 'a').groups.map(g => g.id), ['b', 'a']); });
 test('delete group keeps all conversations in ungrouped', () => { const next = removeGroup(initial(), 'a'); assert.deepEqual(next.ungroupedOrder, ['4', '1', '2']); assert.equal(next.groups.length, 1); });
 test('sort manual order, filter stale entries, include new arrivals', () => { assert.deepEqual(orderedIds(['a', 'b', 'c'], ['stale', 'b', 'b']), ['b', 'a', 'c']); });

@@ -17,6 +17,8 @@ test('new users start in project folders with server filter tabs hidden and no c
  const tabs=m.exports.sidebarTabs.schema.parse({});
  assert.equal(display.grouping,'project');
  assert.equal(display.showTabs,false);
+ assert.equal(display.showTimeGroups,false);
+ assert.equal(m.exports.displayPreferences.schema.parse({showTimeGroups:true}).showTimeGroups,true);
  assert.deepEqual(tabs.tabs,[]);
  assert.equal(tabs.activeId,'all');
 });

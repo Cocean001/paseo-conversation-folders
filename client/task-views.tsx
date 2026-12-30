@@ -6,6 +6,7 @@ import type { SidebarLayout } from '../shared/settings';
 import { depthStep, familyHue, relationshipColor } from '../shared/relationship-style';
 import { statusGroups, taskForest, type TaskNode, type TaskState } from '../shared/task-tree';
 import { t } from './i18n';
+import { groupType } from './layout-context';
 import { touchMenu } from './web';
 import { useBranchOpen } from './view-state';
 import { Disclosure, FeedbackPressable as Button, Glyph, Reveal } from './visuals';
@@ -44,7 +45,7 @@ function Section({ id, title, count, view, state, reveal, children }: {
       accessibilityState={{expanded:open}} onPress={() => setOpen(!open)}
       style={{flexDirection:'row',alignItems:'center',minHeight:touchMenu(view)?44:32,paddingHorizontal:7,gap:8}}>
       {state ? <View style={{width:7,height:7,borderRadius:4,backgroundColor:tint(view,state)}}/> : <Glyph name="subtask" size={14} color={c.foregroundMuted}/>}
-      <Text numberOfLines={1} style={{flex:1,color:c.foreground,fontWeight:'600',fontSize:13}}>{title}</Text>
+      <Text numberOfLines={1} style={{flex:1,color:c.foreground,...groupType(view)}}>{title}</Text>
       <Text style={{fontSize:12,color:c.foregroundMuted}}>{count}</Text>
       <Disclosure open={open} color={c.foregroundMuted}/>
     </Button>

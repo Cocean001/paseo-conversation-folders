@@ -15,6 +15,25 @@ const settings = load('../shared/settings.ts', {
   '@getpaseo/plugin': {defineSettings: s => s}, zod: require('zod'), './relationship-style':style,
 });
 const {schema} = settings.sidebarLayout;
+
+test('sidebar type follows Paseo interface size and respects fixed conversation sizes', () => {
+  const {groupType,sectionType,conversationType}=load('../client/layout-context.ts',{
+    react:{createContext:()=>({})},'react-native':{},'../shared/settings':settings,
+  });
+  const web={layout:{platform:'web'},theme:{}};
+  assert.deepEqual(groupType(web),{fontSize:13,lineHeight:16,fontWeight:'500'});
+  assert.deepEqual(sectionType(web),{fontSize:12,lineHeight:16,fontWeight:'400'});
+  assert.deepEqual(conversationType(web,14),{fontSize:14,lineHeight:20});
+  const phone={layout:{platform:'android'},theme:{fontSize:{base:15,sm:13}}};
+  assert.equal(groupType(phone).fontSize,13);
+  assert.equal(conversationType(phone,14).fontSize,15);
+  web.theme.fontSize={base:17,sm:15};
+  assert.equal(groupType(web).fontSize,16);
+  assert.equal(sectionType(web).fontSize,15);
+  assert.deepEqual(conversationType(web,14),{fontSize:17,lineHeight:24});
+  assert.equal(conversationType(web,13).fontSize,13);
+  assert.equal(conversationType(web,16).fontSize,16);
+});
 const colors = {surface0:'#181818', foregroundMuted:'#888'};
 
 test('device settings keep old presets and accept whole-pixel indentation within bounds', () => {

@@ -166,7 +166,7 @@ test('project branch grouping, counts, time buckets, exclusions, cross-host memb
 
   // Without a4Foreign explicitly added; a3 is excluded; a5 is a subtask of a1 (folded); a6 is background (hidden)
   const opts = { ...conv.defaultConversationOptions, parents };
-  const branch = conv.queryProjectBranch(idx, {
+  const params = {
     hostId: 'local',
     workspaceKeys: new Set(['ws-p1']),
     excluded: new Set(['local:a3']),
@@ -174,7 +174,11 @@ test('project branch grouping, counts, time buckets, exclusions, cross-host memb
     options: opts,
     orderIds: [],
     now,
-  });
+  };
+  const plain = conv.queryProjectBranch(idx, params);
+  const branch = conv.queryProjectBranch(idx, {...params, options:{...opts, showTimeGroups:true}});
+  assert.equal(plain.bucketOf.size, 0);
+  assert.deepEqual(plain.agents, branch.agents);
 
   // Visible count = 3 (a2 running first, then a1 today, then a4Foreign older); a3 excluded, a5 folded subtask, a6 background
   assert.deepEqual(branch.agents.map(r => `${r.hostId}:${r.id}`), ['local:a2', 'local:a1', 'remote:f1']);
@@ -300,6 +304,7 @@ test('AutomaticTree branches make zero useAgents and zero useWorkspaces calls wh
     './layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},'./i18n': { t: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => String(a[i])) },
     './view-state': { useViewState: () => null, useBranchOpen: () => [true, () => {}] },
     '../shared/identity': { projectTile: () => ({ color: '#368080', letter: 'P' }) },
+    './folder-entry': { FolderEntry: 'FolderEntry' },
     './folder-add': { FolderAdd: 'FolderAdd' },
     './web': { isSidebarDragging: () => false, touchMenu: () => false },
     './folder-drag': { DragFolderRow: 'DragFolderRow', FolderDropTarget: 'FolderDropTarget' },

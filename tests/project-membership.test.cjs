@@ -18,7 +18,7 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
   const imports = {
     './layout-context':{useControlRadius:()=>14},'./action-dialog':{ActionDialog:'ActionDialog'},'./i18n': { t: s=>s }, './view-state': { useViewState:()=>null, useBranchOpen:()=>[true,()=>{}] },
     './steady': {useSteadyList:list=>list}, './touch-drag':{useTouchDrag:()=>null},
-    '../shared/activity':{timeBucket:()=> 'today'}, '../shared/identity':{projectTile:()=>({letter:'P',color:'#555555'})},
+    '../shared/activity':load('../shared/activity.ts'), '../shared/identity':{projectTile:()=>({letter:'P',color:'#555555'})},
     react: { useState(value) { const i = cursor++; if (!(i in states)) states[i] = value; return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }]; }, useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; }, useEffect() {} },
     'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View', Text: 'Text', Platform: {OS:'web'} },
     '@getpaseo/plugin/client': {
@@ -55,6 +55,22 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
 }
 const workspace = (host, id, project = id) => ({ ref: { hostId: host, key: `${host}:${id}`, id }, project: { key: `${host}:${project}` }, projectDisplayName: project });
 const agent = (host, id, workspaceId) => ({ hostId: host, id, key: `${host}:${id}`, title: id, status: 'idle', createdAt: '2026-01-01', lastActivityAt: '2026-01-01', workspace: { key: `${host}:${workspaceId}` } });
+
+test('time headings are opt-in and do not change the displayed order', () => {
+  const w = workspace('local','mixed');
+  const older = {...agent('local','old','mixed'),lastActivityAt:'2020-02-01T12:00:00Z'};
+  const recent = {...agent('local','new','mixed'),lastActivityAt:new Date().toISOString()};
+  const h = fixture({workspaces:[w],agents:[older,recent]});
+  const show = () => {
+    h.render('ProjectBranch',{reference:w.ref,workspaceKeys:new Set([w.ref.key])});
+    return h.nodes().flatMap(n => n.type==='Conversation' ? n.props.agent.id : n.props.accessibilityRole==='header' ? n.props.children : []);
+  };
+  assert.deepEqual(show(),['new','old']);
+  h.context.options = {...h.context.options,showTimeGroups:true};
+  assert.deepEqual(show(),['Today','new','Older','old']);
+  h.context.options = {...h.context.options,showTimeGroups:false};
+  assert.deepEqual(show(),['new','old']);
+});
 
 test('a placed project does not reclaim chats moved to a folder on another host', () => {
   const w = workspace('local', 'main');
@@ -93,4 +109,24 @@ test('project order survives reversed host snapshots and the first explicit memb
   assert.deepEqual(show(),['Atlas','Orbit','Studio']);
   h.context.options.branchOrders={local:['project:local:Studio','project:local:Atlas','project:local:Orbit']};
   assert.deepEqual(show(),['Studio','Atlas','Orbit']);
+});
+
+test('new folders precede a mix of projects and folders until explicitly dragged', () => {
+  const workspaces = ['Atlas','Orbit'].map(name => workspace('local', name));
+  const folder = id => ({id,name:id,agentIds:[]});
+  const groups = [folder('old')];
+  const order = ['project:local:Orbit','old','project:local:Atlas'];
+  const h = fixture({workspaces,groups,options:{branchOrders:{local:order}}});
+  const show = () => {
+    h.render('Projects',{hosts:['local'],projectOnly:true});
+    return h.nodes().flatMap(n => n.props.reference?.id ?? n.props.group?.id ?? []);
+  };
+  const before = show();
+  assert.deepEqual(before,['Orbit','old','Atlas']);
+  groups.unshift({...folder('new'),leading:true,topLevel:true});
+  assert.deepEqual(show(),['new',...before]);
+  order.splice(2,0,'new');
+  assert.deepEqual(show(),['Orbit','old','new','Atlas']);
+  groups.unshift({...folder('next'),leading:true,topLevel:true});
+  assert.deepEqual(show(),['next','Orbit','old','new','Atlas']);
 });

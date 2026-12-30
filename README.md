@@ -33,6 +33,7 @@ Move a chat on your computer and it moves on your phone too. Collapsing a folder
 
 ## Updates
 
+- **0.2.2**: Create folders in a focused dialog, with new folders at the top. Match sidebar text to the host and hide time headings by default.
 - **0.2.1**: On phones, tap the button next to search to switch views. Press and hold a chat, drag it, then release at the insertion line.
 - **0.2.0-beta.4**: New installs group chats by project and hide server tabs. Added Status and Relations views and fixed a flicker when switching chats.
 - **0.2.0-beta.3**: Renamed the plugin to FolderKit and updated the English and Chinese screenshots and drag demos.

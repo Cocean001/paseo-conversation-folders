@@ -1,7 +1,7 @@
 /** Presentation-only query policy shared by manual and automatic trees. */
 export type SortBy = 'activity' | 'created' | 'title' | 'manual';
 export type ConversationFilter = 'all' | 'running' | 'attention' | 'errors';
-export interface ConversationOptions { branchOrders?: Record<string, string[]>; rowOrders?: Record<string, string[]>; members?: readonly {hostId:string;agentId:string}[]; parents?: ReadonlySet<string>; pinned?: ReadonlySet<string>; showCounts?: boolean; loadingColor?: string; collapseVersion?: number; allCollapsed?: boolean; freshFolderId?: string; loadingEffect?: 'spinner' | 'orbit' | 'pulse' | 'dots' | 'bars'; sortBy: SortBy; sortDirection: 'asc' | 'desc'; filter: ConversationFilter; search: string; workspaceKeys?: readonly string[] }
+export interface ConversationOptions { branchOrders?: Record<string, string[]>; rowOrders?: Record<string, string[]>; members?: readonly {hostId:string;agentId:string}[]; parents?: ReadonlySet<string>; pinned?: ReadonlySet<string>; showCounts?: boolean; showTimeGroups?: boolean; loadingColor?: string; collapseVersion?: number; allCollapsed?: boolean; freshFolderId?: string; loadingEffect?: 'spinner' | 'orbit' | 'pulse' | 'dots' | 'bars'; sortBy: SortBy; sortDirection: 'asc' | 'desc'; filter: ConversationFilter; search: string; workspaceKeys?: readonly string[] }
 export interface ConversationSnapshot { id: string; hostId: string; title: string | null; status: string; createdAt: string; lastActivityAt: string; requiresAttention: boolean; attentionReason: string | null; workspace?: { key: string }; background?: boolean; parentAgent?: { key: string } | null }
 export const defaultConversationOptions: ConversationOptions = { sortBy: 'activity', sortDirection: 'desc', filter: 'all', search: '' };
 // A prompt that opens with a pasted session id would spend a whole title line on it; search still sees the full title.
@@ -612,7 +612,7 @@ export function queryProjectBranch(index: AgentIndex, params: {
   const agents = matched.map(a => a.ref);
 
   let bucketOf: ReadonlyMap<string, AgentTimeBucket> = EMPTY_BUCKET_MAP;
-  if (options.sortBy === 'activity' || options.sortBy === 'created') {
+  if (options.showTimeGroups && (options.sortBy === 'activity' || options.sortBy === 'created')) {
     const map = new Map<string, AgentTimeBucket>();
     const byActivity = options.sortBy === 'activity';
     for (const agent of matched) {
@@ -799,6 +799,13 @@ export function queryFilteredManualAgents(index: AgentIndex, options: Conversati
 /** Workspace snapshots can arrive in a different order after reconnecting. */
 export function projectOrder(a: { key: string; title?: string | null }, b: { key: string; title?: string | null }) {
   return (a.title ?? '').localeCompare(b.title ?? '', undefined, {numeric:true, sensitivity:'base'}) || a.key.localeCompare(b.key);
+}
+
+/** Rendering and drag targets must start from the same mixed project/folder slots.
+ * Leading is a default position, not a pin: a saved drag still wins. */
+export function projectSlots<T extends { key: string; leading?: boolean }>(entries: T[], order: readonly string[]) {
+  const base = [...entries.filter(entry => entry.leading), ...entries.filter(entry => !entry.leading)];
+  return restoreSlots(base, order, entry => entry.key);
 }
 
 type RowRef = { hostId: string; id: string };

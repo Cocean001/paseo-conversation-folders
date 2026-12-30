@@ -1,7 +1,15 @@
 /** Pure immutable operations. No agent or workspace is modified or deleted. */
-export interface Group { id: string; parentId?: string; topLevel?: boolean; nativePosition?: boolean; projectKey?: string; name: string; agentIds: string[] }
+export interface Group { id: string; parentId?: string; topLevel?: boolean; leading?: boolean; nativePosition?: boolean; projectKey?: string; name: string; agentIds: string[] }
 export interface FolderAssignment { hostId: string; agentId: string; folderHostId: string; groupId: string | null; beforeId?: string; beforeHostId?: string }
 export interface Organization { branchOrder?: string[]; rowOrders?: Record<string, string[]>; assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
+/** New siblings go first without rewriting saved order or project memberships. */
+export function insertFolder(state: Organization, folder: Group): Organization {
+  const groups = state.groups.slice();
+  const parent = folder.parentId ? groups.findIndex(group => group.id === folder.parentId) : -1;
+  const sibling = groups.findIndex(group => group.parentId === folder.parentId);
+  groups.splice(sibling < 0 ? parent + 1 : sibling, 0, folder);
+  return { ...state, groups };
+}
 export function moveAgent(state: Organization, agentId: string, groupId: string | null, beforeId?: string): Organization {
   if (beforeId === agentId) return state;
   if (groupId !== null && !state.groups.some(g => g.id === groupId)) return state;
@@ -88,10 +96,13 @@ export function canRelocateGroup(groups: readonly Group[], sourceId: string, des
 export function relocateGroup(state: Organization, sourceId: string, destination: GroupPlacement): Organization {
   if (!canRelocateGroup(state.groups, sourceId, destination)) return state;
   const source = state.groups.find(group => group.id === sourceId)!;
-  const { parentId: _parent, topLevel: _root, nativePosition: _native, ...folder } = source;
-  const moved = { ...folder, ...(destination.parentId !== null ? { parentId: destination.parentId } : destination.topLevel ? { topLevel: true } : {}) };
+  const { parentId: _parent, topLevel: _root, leading: _leading, nativePosition: _native, ...folder } = source;
   const groups = state.groups.filter(group => group.id !== sourceId);
   const index = destination.siblingId ? groups.findIndex(group => group.id === destination.siblingId) : -1;
+  // A server can have folders both before and after its chat list. Follow the drop target.
+  const moved = { ...folder, ...(destination.parentId !== null ? { parentId: destination.parentId } : {
+    ...(destination.topLevel ? { topLevel: true } : {}), ...(groups[index]?.leading ? { leading: true } : {}),
+  }) };
   groups.splice(index < 0 ? groups.length : index + (destination.position === 'after' ? 1 : 0), 0, moved);
   return { ...state, groups };
 }

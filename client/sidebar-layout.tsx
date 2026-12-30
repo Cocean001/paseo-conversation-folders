@@ -4,7 +4,7 @@ import { TextInput } from '@getpaseo/plugin/client/ui';
 import { hues, linePalette, maxIndent, minIndent, parseIndent, relationshipColor } from '../shared/relationship-style';
 import type { PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import type { SidebarLayout } from '../shared/settings';
-import { controlRadius, defaults } from './layout-context';
+import { controlRadius, conversationType, defaults } from './layout-context';
 import { ActionDialog } from './action-dialog';
 import { t } from './i18n';
 import { FeedbackPressable as Button, Glyph, StatusMark } from './visuals';
@@ -152,7 +152,7 @@ export function LayoutEditor({view,initial,revision,save,close}:{
     {['Review dashboard','Check mobile layout'].map((title,i)=><View key={title} style={{marginLeft:i*draft.indent,borderRadius:control,backgroundColor:i?'transparent':c.border,paddingHorizontal:7,flexDirection:'row',alignItems:'center',gap:8,paddingVertical:3+draft.spacing/2}}>
       {i===1 && enabled && <View style={{position:'absolute',left:-draft.indent/2,top:-6,bottom:6,width:draft.weight,borderRadius:2,backgroundColor:line,opacity:0.85}}/>}
       <StatusMark theme={view.theme} state={i?'permission':'running'}/>
-      <View style={{flex:1}}><Text numberOfLines={1} style={{color:c.foreground,fontSize:draft.fontSize}}>{t(title)}</Text>
+      <View style={{flex:1}}><Text numberOfLines={1} style={{color:c.foreground,...conversationType(view,draft.fontSize)}}>{t(title)}</Text>
         {draft.showContext && <Text style={{color:c.foregroundMuted,fontSize:11}}>Atlas Web</Text>}
       </View>
     </View>)}
@@ -171,7 +171,7 @@ export function LayoutEditor({view,initial,revision,save,close}:{
     <View style={{gap:6}}>
       {section('Appearance')}
       {pixels('cornerRadius')}
-      {choices('Text size','fontSize',[13,14,16])}
+      {choices('Text size','fontSize',[13,14,16],['13','Default','16'])}
       {choices('Row spacing','spacing',[0,4,8],['Compact','Regular','Relaxed'])}
     </View>
     <View style={groupStyle}>
