@@ -13,10 +13,16 @@
       "media": [
         "assets/screenshots/folderkit.png",
         "assets/screenshots/folders-zh-cn.png",
+        "assets/screenshots/hosts-zh-cn.png",
+        "assets/screenshots/projects-zh-cn.png",
         "assets/screenshots/drag-and-drop-zh-cn.gif",
         "assets/screenshots/tabs-zh-cn.png",
+        "assets/screenshots/servers-zh-cn.png",
+        "assets/screenshots/views-zh-cn.png",
         "assets/screenshots/progress-zh-cn.png",
-        "assets/screenshots/subtasks-zh-cn.png"
+        "assets/screenshots/subtasks-zh-cn.png",
+        "assets/screenshots/appearance-zh-cn.png",
+        "assets/screenshots/mobile-zh-cn.png"
       ]
     },
     "zh": {
@@ -25,10 +31,16 @@
       "media": [
         "assets/screenshots/folderkit.png",
         "assets/screenshots/folders-zh-cn.png",
+        "assets/screenshots/hosts-zh-cn.png",
+        "assets/screenshots/projects-zh-cn.png",
         "assets/screenshots/drag-and-drop-zh-cn.gif",
         "assets/screenshots/tabs-zh-cn.png",
+        "assets/screenshots/servers-zh-cn.png",
+        "assets/screenshots/views-zh-cn.png",
         "assets/screenshots/progress-zh-cn.png",
-        "assets/screenshots/subtasks-zh-cn.png"
+        "assets/screenshots/subtasks-zh-cn.png",
+        "assets/screenshots/appearance-zh-cn.png",
+        "assets/screenshots/mobile-zh-cn.png"
       ]
     }
   },
