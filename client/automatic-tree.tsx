@@ -175,7 +175,8 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   const searching = !!options.search?.trim() || options.filter !== 'all';
   const { rows, list } = conversationList(agents, options, reference.hostId, projectFolder?.id ?? null, key);
   const shown = showAll || searching ? rows : rows.filter((agent, index) => index < limit || agent.key === view.active.agent?.key);
-  if (searching && !agents.length && (!children || (Array.isArray(children) && !children.length))) return null;
+  const hasChildren = Array.isArray(children) ? children.length > 0 : !!children;
+  if (searching && !agents.length && !hasChildren) return null;
   return <View style={{ minWidth: 0 }}>
     <Branch stateKey={stateKey} tile={tile} count={agents.length} menuActions={workspace?.project ? [{ id: 'new', label: t('New conversation'), onSelect: newConversation }] : []} folderGroup={key ? projectFolder ?? { id: `project:${key}`, projectKey: key, name: title.slice(0, 60), agentIds: [] } : undefined} destination={key ? { hostId: reference.hostId, groupId: projectFolder?.id ?? null, projectKey: key, projectTitle: title, list } : undefined} title={title} hoverAction actionOpen={editing} state={projectStatus.state} hasUpdates={projectStatus.hasUpdates} icon={appearance?.icon || 'project'} color={appearance?.color} image={appearance?.image} onEdit={settings.status === 'ready' ? edit : undefined} view={view} action={<Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`${t('New conversation')} · ${title}`} disabled={!workspace?.project} onPress={newConversation} style={actionSize}><Glyph name="plus" size={15} color={c.foregroundMuted} /></Pressable>} editor={editing ? <ActionDialog view={view} title={t('Project appearance')} open busy={saving} close={() => setEditing(false)}>
         {editing && <View style={{ gap: 8 }}>
@@ -206,7 +207,7 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
             <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel="Close project settings" disabled={saving} onPress={()=>setEditing(false)} style={{minHeight:36,paddingHorizontal:12,justifyContent:'center'}}><Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Cancel')}</Text></Pressable><Pressable theme={view.theme} accessibilityRole="button" disabled={saving} onPress={() => { void save(); }} style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 4, backgroundColor: c.surface2, justifyContent: 'center' }}><Text style={{ color: c.foreground, fontSize: 12 }}>{saving ? t('Saving…') : t('Save')}</Text></Pressable></View>
           </View>
         </View>}
-      </ActionDialog> : undefined}>{agents.length ? withTimeLabels(shown, bucketOf, !!options.showTimeGroups && !searching && !options.rowOrders?.[list.key], view, agent => row(agent, projectFolder?.id ?? null, reference.hostId, key ? {key,title} : undefined, list)) : <Text style={{ color: c.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}
+      </ActionDialog> : undefined}>{agents.length ? withTimeLabels(shown, bucketOf, !!options.showTimeGroups && !searching && !options.rowOrders?.[list.key], view, agent => row(agent, projectFolder?.id ?? null, reference.hostId, key ? {key,title} : undefined, list)) : !hasChildren && <Text style={{ color: c.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}
       {!searching && (showAll ? agents.length > limit : agents.length > shown.length) && <Pressable theme={view.theme} accessibilityRole="button" onPress={() => viewState?.setShowAll(stateKey, !showAll)} style={{ minHeight: touchMenu(view) ? 44 : 30, paddingLeft: 32, justifyContent: 'center' }}><Text selectable={false} style={{ color: c.foregroundMuted, fontSize: 13 }}>{showAll ? t('Show less') : t('Show {0} more', agents.length - shown.length)}</Text></Pressable>}{children}</Branch>
     {settings.status === 'error' && <Text style={{ color: c.statusDanger }}>{settings.error}</Text>}
   </View>;
@@ -297,7 +298,7 @@ function Projects({ hosts, view, row, folderAction, projectOnly, excluded = new 
     {unfiled.length > 0 && <Branch stateKey={'unfiled:' + hostsKey} title={t('Unfiled')} icon="folder" view={view}>{renderRows(unfiled, options, row, null, hosts.length === 1 ? hosts[0] : undefined)}</Branch>}
   </>;
 }
-function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excluded?: Set<string>; view: PluginSidebarViewProps; hostId: string; row: RenderRow }) {
+function ServerChats({ hostId, row, view, hasFolders = false, excluded = new Set<string>() }: { hasFolders?: boolean; excluded?: Set<string>; view: PluginSidebarViewProps; hostId: string; row: RenderRow }) {
   const { options, unfiledOrder, agentIndex } = useConversationView();
   const order = unfiledOrder(hostId);
   let agents: readonly AgentRef[];
@@ -308,7 +309,7 @@ function ServerChats({ hostId, row, view, excluded = new Set<string>() }: { excl
     const agentsQuery = useMemoRef(() => ({ hosts: [hostId], where: (a: any) => !excluded.has(`${a.hostId}:${a.id}`) && matchesConversation(a, options), orderBy: conversationOrder(options, order) }), [hostId, excluded, options, order]);
     agents = useSteadyList(useAgents(agentsQuery));
   }
-  return <>{agents.length ? renderRows(agents, options, row, null, hostId) : <Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}</>;
+  return <>{agents.length ? renderRows(agents, options, row, null, hostId) : !hasFolders && <Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text>}</>;
 }
 function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded = new Set<string>(), folderAction }: { folderAction?: FolderAction; excluded?: Set<string>; createFolder(hostId: string, name: string): Promise<boolean>; groups?: Group[]; host: {serverId: string; label: string; status?: string}; mode: 'server' | 'server-project'; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, agentIndex } = useConversationView();
@@ -349,7 +350,7 @@ function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded
       cancel={() => { setAdding(false); setPath(''); setError(null); }} submit={() => { void createGroup(); }} />}>
     {adding && error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 11, lineHeight: 16, marginLeft: 8 }}>{t(error)}</Text>}
     {folders.filter(group => group.leading).map(renderFolder)}
-    {available ? mode === 'server-project' ? <Projects folderAction={folderAction} hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} row={row} view={view} excluded={excluded} /> : <Text style={{ color: c.foregroundMuted, padding: 8, fontSize: 11 }}>{host.status === 'connecting' ? t('Connecting…') : host.status === 'error' ? t('Connection error') : t('Offline')}</Text>}
+    {available ? mode === 'server-project' ? <Projects folderAction={folderAction} hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} hasFolders={folders.length > 0} row={row} view={view} excluded={excluded} /> : <Text style={{ color: c.foregroundMuted, padding: 8, fontSize: 11 }}>{host.status === 'connecting' ? t('Connecting…') : host.status === 'error' ? t('Connection error') : t('Offline')}</Text>}
     {folders.filter(group => !group.leading).map(renderFolder)}
   </Branch>;
 }
@@ -372,21 +373,22 @@ function useFolderRows(group: Group, hostId: string) {
 function FolderBranch({ group, groups, hostId, view, row, folderAction }: { folderAction?: FolderAction; group: Group; groups: Group[]; hostId: string; view: PluginSidebarViewProps; row: RenderRow }) {
   const { options, agentIndex } = useConversationView();
   const { rows, list } = useFolderRows(group, hostId);
+  const children = useMemoRef(() => groups.filter(child => child.parentId === group.id), [groups, group.id]);
   let folderStatus: { state: string; hasUpdates: boolean };
   if (agentIndex) {
     const stateList = useMemoRef(() => {
-      const members = [...group.agentIds, ...groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
+      const members = [...group.agentIds, ...children.flatMap(child => child.agentIds)];
       return queryFolderStates(agentIndex, { hostId, memberIds: members, members: options.members });
-    }, [agentIndex, group.id, group.agentIds, groups, hostId, options.members]);
+    }, [agentIndex, group.id, group.agentIds, children, hostId, options.members]);
     folderStatus = useMemoRef(() => aggregateStates(stateList), [stateList]);
   } else {
     const agentStatesQuery = useMemoRef(() => {
-      const members = [...group.agentIds, ...groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
+      const members = [...group.agentIds, ...children.flatMap(child => child.agentIds)];
       const memberKeys = memberKeySet(members, hostId);
       const allowedMembers = memberLookup(options.members);
       const hosts = [...new Set(members.map(id => memberRef(hostId, id).hostId))];
       return { hosts, where: (agent: any) => (!allowedMembers || allowedMembers.has(`${agent.hostId}:${agent.id}`)) && memberKeys.has(`${agent.hostId}:${agent.id}`) && !quietSubtask(agent), groupBy: (agent: any) => conversationState(agent) };
-    }, [group.id, group.agentIds, groups, hostId, options.members]);
+    }, [group.id, group.agentIds, children, hostId, options.members]);
     const agentStates = useAgents(agentStatesQuery);
     folderStatus = useMemoRef(() => aggregateStates(agentStates.map(bucket => bucket.key)), [agentStates]);
   }
@@ -395,8 +397,9 @@ function FolderBranch({ group, groups, hostId, view, row, folderAction }: { fold
     ...(!group.parentId ? [{ id: 'child', label: t('New subfolder…'), onSelect: () => folderAction(hostId, group, 'child') }] : []),
     { id: 'delete', label: t('Delete folder'), danger: true, separatorBefore: true, onSelect: () => folderAction(hostId, group, 'delete') },
   ] : []}>
-    {rows.length ? rows.map(agent => row(agent, group.id, hostId, undefined, list)) : <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
-    {groups.filter(child => child.parentId === group.id).map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}
+    {rows.map(agent => row(agent, group.id, hostId, undefined, list))}
+    {!rows.length && !children.length && <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
+    {children.map(child => <RootFolder key={child.id} group={child} groups={[]} hostId={hostId} view={view} row={row} folderAction={folderAction} />)}
   </Branch></FolderArrival>;
 }
 // A placed project keeps the native project row, appearance, status and workspace members.

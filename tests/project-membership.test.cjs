@@ -46,7 +46,7 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
   };
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(require.resolve('../client/automatic-tree.tsx'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  new Function('require', 'exports', code + '\nexports.Projects=Projects;exports.ProjectBranch=ProjectBranch;')(name => imports[name] || {}, module.exports);
+  new Function('require', 'exports', code + '\nexports.Projects=Projects;exports.ProjectBranch=ProjectBranch;exports.FolderBranch=FolderBranch;exports.ServerChats=ServerChats;')(name => imports[name] || {}, module.exports);
   const view = { active: {agent:null}, theme: { colors: {} }, layout: { compact: false, platform: 'web' } };
   function render(name, props = {}) { cursor = 0; tree = module.exports[name]({ view, row: agent => ({ type: 'Conversation', props: { agent } }), ...props }); return tree; }
   function walk(node) { return Array.isArray(node) ? node.flatMap(walk) : node && typeof node === 'object' ? [node, ...walk(node.props?.children)] : []; }
@@ -55,6 +55,34 @@ function fixture({ options = {}, groups = [], agents = [], workspaces = [] } = {
 }
 const workspace = (host, id, project = id) => ({ ref: { hostId: host, key: `${host}:${id}`, id }, project: { key: `${host}:${project}` }, projectDisplayName: project });
 const agent = (host, id, workspaceId) => ({ hostId: host, id, key: `${host}:${id}`, title: id, status: 'idle', createdAt: '2026-01-01', lastActivityAt: '2026-01-01', workspace: { key: `${host}:${workspaceId}` } });
+
+test('a folder containing a project or subfolder is not empty, even without direct chats', () => {
+  const folder = {id:'later', name:'暂时不用', agentIds:[]};
+  const child = {id:'air', name:'air', parentId:folder.id, agentIds:[]};
+  const h = fixture();
+  const show = groups => {
+    h.render('FolderBranch', {group:folder, groups, hostId:'local'});
+    return h.nodes().flatMap(n => n.type === 'Text' ? [n.props.children] : n.props.group ? [n.props.group.name] : []);
+  };
+  assert.deepEqual(show([folder]), ['Empty']);
+  assert.deepEqual(show([folder,{...child,projectKey:'local:air'}]), ['air']);
+  assert.deepEqual(show([folder,child]), ['air']);
+  assert.deepEqual(show([folder,{...child,parentId:'other'}]), ['Empty']);
+});
+
+test('projects and servers with child folders omit the empty chat row', () => {
+  const w = workspace('local','air');
+  const h = fixture({workspaces:[w]});
+  const empty = () => h.nodes().some(n => n.type === 'Text' && n.props.children === 'Empty');
+  const props = {reference:w.ref,workspaceKeys:new Set([w.ref.key])};
+  h.render('ProjectBranch',{...props,children:[]});assert.ok(empty());
+  h.render('ProjectBranch',{...props,children:[{type:'Folder',props:{}}]});assert.equal(empty(),false);
+  const server = fixture();
+  for (const hasFolders of [true,false]) {
+    server.render('ServerChats',{hostId:'local',hasFolders});
+    assert.equal(server.nodes().some(n=>n.props.children==='Empty'),!hasFolders);
+  }
+});
 
 test('time headings are opt-in and do not change the displayed order', () => {
   const w = workspace('local','mixed');
